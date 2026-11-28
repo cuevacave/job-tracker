@@ -712,9 +712,11 @@ class Tracker:
                 if drop.get("applied") == "Yes":
                     continue  # both applied: leave them for you
                 for k, v in drop.items():
-                    if k not in ("id", "link", "status", "notes", "last_update", "date_added") and v not in (None, "") \
-                            and keep.get(k) in (None, ""):
+                    if k not in ("id", "link", "status", "notes", "last_update", "date_added", "resume", "applied",
+                                 "date_applied") and v not in (None, "") and keep.get(k) in (None, ""):
                         keep[k] = v
+                if not _direct(keep.get("link")) and _direct(drop.get("link")):
+                    keep["link"] = drop["link"]  # the job's own page, not the search that led to it
                 if drop.get("notes"):
                     keep["notes"] = (str(keep.get("notes") or "") + f" [From #{drop['id']}: {drop['notes']}]").strip()
                 drop["status"] = "Skipped"
