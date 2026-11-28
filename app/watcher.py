@@ -323,6 +323,8 @@ def fetch_workday(p, terms):
             if len(posts) < 20 or old_pages >= 2:
                 complete = True
                 break
+            if over_time("Workday"):
+                return list(out.values())
             time.sleep(0.2)
     except NotJobData:
         if not out:
@@ -331,6 +333,8 @@ def fetch_workday(p, terms):
     # 2) keyword searches (relevance order, first 60 results each); skipped on daily scans when step 1 already
     #    reached the end of the window (they run once a week to catch jobs a board lists out of date order)
     for term in ([] if (WALK_ONLY and complete) else [t for t in terms if t]):
+        if over_time("Workday"):
+            return list(out.values())
         try:
             for page in range(WORKDAY_PAGES):
                 data = wd_post(p, f"{base}/jobs", {"appliedFacets": {}, "limit": 20, "offset": page * 20, "searchText": term})
@@ -343,7 +347,7 @@ def fetch_workday(p, terms):
                 raise
             failed += 1
             break  # keep what was read
-    if failed:
+    if failed and FETCH_NOTE.get("Workday") != OVERTIME_NOTE:
         FETCH_NOTE["Workday"] = "(Workday stopped answering partway; part of the board or some keyword searches skipped)"
     return list(out.values())
 
@@ -569,6 +573,8 @@ def _eightfold_newest(p):
         old_pages = old_pages + 1 if old else 0
         if len(rows) < 10 or old_pages >= 2:
             break
+        if over_time("Eightfold"):
+            break
         time.sleep(PCSX_DELAY)
     return list(out.values())
 
@@ -585,6 +591,8 @@ def _eightfold_pcsx(p, terms):
     out, partial = {}, False
     hdr = {**H, "Accept": "application/json"}
     for term in [t for t in terms if t] or [""]:
+        if out and over_time("Eightfold"):
+            break
         for page in range(PCSX_PAGES):
             params = {"domain": p["domain"], "query": term, "location": "United States" if US_ONLY else "",
                       "start": page * 10}
@@ -628,6 +636,18 @@ DEBUG_DIR = APP_DIR / "debug"
 
 WINDOW_DAYS = 14      # set from Settings at the start of a run
 FETCH_NOTE = {}       # system -> note about a partial read
+COMPANY_MINUTES = 5   # one company may take this long on a daily scan; then what was read is kept and the rest waits
+CO_DEADLINE = None    # time.time() by which the company being read must finish (None = no limit: deep scans)
+OVERTIME_NOTE = f"(stopped after {COMPANY_MINUTES} min: kept what was read; the rest is read next scan)"
+
+
+def over_time(sysname) -> bool:
+    """True once the company being read has used up its time (a stuck or very slow site): the caller keeps what it
+    has read and stops. Last checked then stays put, so the next scan looks back far enough to cover the rest."""
+    if CO_DEADLINE is None or time.time() < CO_DEADLINE:
+        return False
+    FETCH_NOTE[sysname] = OVERTIME_NOTE
+    return True
 WALK_INFO = {}        # system -> pages of the no-keyword newest-first list read (Apple, Google)
 WALK_ONLY = False     # True: skip the keyword searches when the newest-first read reached the end of the window
 BOARD_SIZE = {}       # system -> total postings on the company's board, when the site says
@@ -1743,7 +1763,7 @@ def run(tr, interactive=True, priorities=None, area=None, deep=None):
     """Scan the Watchlist. priorities = a set like {1} or {1, 2}; None = every active company.
     area = part of an area name (e.g. 'boston'): only matches there are listed.
     deep = part of a company name: scan just that company (even if paused) for every open matching job, any age."""
-    global WINDOW_DAYS, DEBUG_TAG, WALK_ONLY
+    global WINDOW_DAYS, DEBUG_TAG, WALK_ONLY, CO_DEADLINE
     import sheets
     s = tr.s
     wl = sheets.read_watchlist(tr.wb)
@@ -1837,6 +1857,7 @@ def run(tr, interactive=True, priorities=None, area=None, deep=None):
         search = [t.strip("\"“”'") for t in extra] if (only and extra) else \
             (all_terms if sysname == "Workday" else terms) + [t.strip("\"“”'") for t in extra]
         t0 = time.time()
+        CO_DEADLINE = None if deep else t0 + COMPANY_MINUTES * 60
         BOARD_SIZE.clear()
         FETCH_NOTE.clear()  # a partial read belongs to this company only
         try:
@@ -1939,7 +1960,8 @@ def run(tr, interactive=True, priorities=None, area=None, deep=None):
         if sysname in FETCH_NOTE:
             partial.append(f"{name}: {FETCH_NOTE[sysname].strip('()')}")
         st["first_run_done"][company_key] = today().isoformat()
-        w["checked"] = today()
+        if FETCH_NOTE.get(sysname) != OVERTIME_NOTE:  # cut short: Last checked stays, so the next window covers the rest
+            w["checked"] = today()
         print(f"  {name} ({sysname}): {len(posts)} postings scanned, {new} possible match{'es' if new != 1 else ''}"
               f"{comp['note']}  [{time.time() - t0:.0f}s]")
 

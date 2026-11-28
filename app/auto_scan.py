@@ -123,22 +123,91 @@ def online() -> bool:
     return False
 
 
-def mac_in_use() -> bool:
-    """True when the Mac is plugged in, or someone used the keyboard/mouse in the last 10 minutes. A closed laptop
-    on battery wakes briefly in the background now and then ("dark wake"); a scan started then gets frozen
-    mid-way when it falls back asleep, so those wakes are skipped. If this can't be told, assume yes."""
+def _run(cmd, timeout=10) -> str:
     try:
-        ps = subprocess.run(["pmset", "-g", "ps"], capture_output=True, text=True, timeout=10).stdout
-        if "AC Power" in ps:
-            return True
-        io = subprocess.run(["ioreg", "-c", "IOHIDSystem", "-d", "4"], capture_output=True, text=True, timeout=10).stdout
-        import re
-        m = re.search(r'"HIDIdleTime"\s*=\s*(\d+)', io)
-        if not m:
-            return True
-        return int(m.group(1)) / 1e9 < 600
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout).stdout or ""
     except Exception:
-        return True
+        return ""
+
+
+def mac_state() -> dict:
+    """What macOS says right now: power source, battery %, lid, full or background wake, minutes since the
+    keyboard/mouse was last used. None = couldn't tell."""
+    import re
+    ps = _run(["pmset", "-g", "ps"])
+    ac = True if "AC Power" in ps else (False if "Battery Power" in ps else None)
+    m = re.search(r"(\d+)%", ps)
+    batt = int(m.group(1)) if m else None
+    lid = _run(["ioreg", "-r", "-k", "AppleClamshellState", "-d", "4"])
+    m = re.search(r'"AppleClamshellState"\s*=\s*(Yes|No)', lid)
+    lid_closed = None if not m else m.group(1) == "Yes"
+    caps = _run(["pmset", "-g", "systemstate"])
+    m = re.search(r"Capabilities are:\s*(.*)", caps)
+    full = None if not m else "Graphics" in m.group(1)  # a background ("dark") wake has no screen
+    io_ = _run(["ioreg", "-c", "IOHIDSystem", "-d", "4"])
+    m = re.search(r'"HIDIdleTime"\s*=\s*(\d+)', io_)
+    idle = int(m.group(1)) / 1e9 if m else None
+    return {"ac": ac, "batt": batt, "lid_closed": lid_closed, "full_wake": full, "idle": idle}
+
+
+def describe(m: dict) -> str:
+    def ago(sec):
+        return "?" if sec is None else (f"{sec / 60:.0f} min ago" if sec < 5400 else f"{sec / 3600:.0f} h ago")
+    power = {True: "plugged in", False: "on battery", None: "power unknown"}[m["ac"]]
+    if m["batt"] is not None:
+        power += f" {m['batt']}%"
+    lid = {True: "lid closed", False: "lid open", None: "lid unknown"}[m["lid_closed"]]
+    wake = {True: "screen awake", False: "background wake", None: "wake unknown"}[m["full_wake"]]
+    return f"{power}, {lid}, {wake}, keyboard/mouse last used {ago(m['idle'])}"
+
+
+def ok_to_scan(m: dict) -> tuple:
+    """(True, '') to scan now, or (False, why). Runs when plugged in, when someone used the Mac in the last 10 min,
+    or on battery with the lid open and 30% or more. Waits with the lid closed on battery: macOS forces sleep then,
+    and a scan started in one of its brief background wakes would freeze halfway."""
+    if m["ac"] or (m["idle"] is not None and m["idle"] < 600):
+        return True, ""
+    if m["ac"] is None and m["idle"] is None:
+        return True, ""  # can't tell: don't block the scan
+    if m["lid_closed"]:
+        return False, "the lid is closed on battery"
+    if m["batt"] is not None and m["batt"] < 30:
+        return False, "the battery is below 30%"
+    return True, ""
+
+
+def wake_fully():
+    """On battery with nobody at the Mac it may be half-asleep (screen off, about to doze). Tell macOS someone's
+    here (the screen comes on for a moment) so the keep-awake hold takes effect."""
+    _run(["caffeinate", "-u", "-t", "2"], timeout=10)
+
+
+def keep_awake():
+    """Hold off sleep while the scan runs (macOS's caffeinate: idle sleep always, system sleep when plugged in).
+    Ends by itself when this program does. With the lid closed on battery macOS sleeps anyway."""
+    try:
+        return subprocess.Popen(["caffeinate", "-i", "-s", "-w", str(os.getpid())],
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except Exception:
+        return None
+
+
+def sleep_report(t0: float, t1: float) -> str:
+    """From macOS's power log: did the Mac sleep while the scan ran? '' if it didn't (or the log can't be read)."""
+    import re
+    out = _run(["pmset", "-g", "log"], timeout=60)
+    a = dt.datetime.fromtimestamp(t0).strftime("%Y-%m-%d %H:%M:%S")
+    b = dt.datetime.fromtimestamp(t1).strftime("%Y-%m-%d %H:%M:%S")
+    n, secs = 0, 0
+    for line in out.splitlines():
+        if len(line) < 19 or not (a <= line[:19] <= b) or "Entering Sleep state" not in line:
+            continue
+        n += 1
+        m = re.search(r"(\d+) secs\s*$", line)
+        secs += int(m.group(1)) if m else 0
+    if not n:
+        return ""
+    return f" The Mac went to sleep {n} time(s) during the scan ({secs / 60:.0f} min asleep), which slows it down."
 
 
 def main():
@@ -170,20 +239,23 @@ def main():
             save(st)
         return
 
-    if not now and not mac_in_use():
-        if st.get("idle_skip") != today:
-            log("On battery and nobody is using the Mac (a background wake with the lid closed?); waiting until "
-                "it's plugged in or in use. Tries again every half hour.")
-            st["idle_skip"] = today
-            save(st)
+    awake = keep_awake()  # first, before the checks: an idle Mac can doze off within seconds of a scheduled wake
+    m = mac_state()
+    go, why = ok_to_scan(m)
+    if not now and not go:
+        log(f"Waiting: {why} ({describe(m)}). Tries again at :30 past each hour, until 9:30 pm.")
+        if awake:
+            awake.terminate()
         return
+    if not m["ac"] and not (m["idle"] is not None and m["idle"] < 600):
+        wake_fully()
     if not online():
         log("No internet connection (the Mac may have just woken up); trying again in an hour.")
         return
 
     LOCK.write_text(str(os.getpid()))
     t0 = time.time()
-    log("Scan started" + (" (run now)" if now else "") + ".")
+    log("Scan started" + (" (run now)" if now else "") + f" ({describe(m)}).")
     buf = LiveLog(LOG)
     try:
         def no_questions(*a, **k):
@@ -207,7 +279,7 @@ def main():
         mins = (time.time() - t0) / 60
         buf.close()
         log(f"Scan finished in {mins:.0f} min: {len(found)} new match(es), {len(best)} in Tier 1-2, "
-            f"{len(shown) - len(found)} greyed.")
+            f"{len(shown) - len(found)} greyed." + sleep_report(t0, time.time()))
         st.update({"last_done": today, "last_found": len(found), "last_minutes": round(mins, 1)})
         save(st)
         if found:

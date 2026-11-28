@@ -18,7 +18,7 @@ echo "                 if Excel has the tracker open it tries again every hour u
 echo "  2 = turn OFF"
 echo "  3 = run a scan now in the background (also checks that macOS lets it open this folder)"
 echo "  4 = show the last scan's log"
-echo "  5 = wake this Mac at 6:25 am every day (asks for your Mac password; needs power + open lid)"
+echo "  5 = wake this Mac at 6:25 am every day (asks for your Mac password; needs the lid open)"
 read -r -p "  Choose: " c
 case "$c" in
 1)
@@ -78,7 +78,7 @@ case "$c" in
   if [ -f "$HOME/Library/Logs/JobTracker-autoscan.log" ]; then echo; echo "  Problems reported:"; tail -n 10 "$HOME/Library/Logs/JobTracker-autoscan.log"; fi
   ;;
 5)
-  echo "  Your Mac will wake (if plugged in, lid open) at 6:25 every morning. Undo: sudo pmset repeat cancel"
+  echo "  Your Mac will wake (lid open) at 6:25 every morning. Undo: sudo pmset repeat cancel"
   sudo pmset repeat wakeorpoweron MTWRFSU 06:25:00 && echo "  Done."
   ;;
 *) echo "  Nothing changed." ;;
