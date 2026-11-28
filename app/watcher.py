@@ -636,7 +636,7 @@ DEBUG_DIR = APP_DIR / "debug"
 
 WINDOW_DAYS = 14      # set from Settings at the start of a run
 FETCH_NOTE = {}       # system -> note about a partial read
-COMPANY_MINUTES = 5   # one company may take this long on a daily scan; then what was read is kept and the rest waits
+COMPANY_MINUTES = 10  # one company may take this long (healthy big boards: up to ~5.5 min on the weekly pass)
 CO_DEADLINE = None    # time.time() by which the company being read must finish (None = no limit: deep scans)
 OVERTIME_NOTE = f"(stopped after {COMPANY_MINUTES} min: kept what was read; the rest is read next scan)"
 
@@ -1897,8 +1897,8 @@ def run(tr, interactive=True, priorities=None, area=None, deep=None):
             window = None  # small company, first look: every matching job that's still open
             gap_note = " (first scan: small company, so every open matching job was checked, however old)"
         co = st["co"].setdefault(company_key, {"first": today().isoformat(), "last_match": None})
-        if not WALK_ONLY and sysname in ("Workday", "Apple", "Google"):
-            co["kw_pass"] = today().isoformat()
+        if not WALK_ONLY and sysname in ("Workday", "Apple", "Google") and FETCH_NOTE.get(sysname) != OVERTIME_NOTE:
+            co["kw_pass"] = today().isoformat()  # (cut short by the time limit: the weekly searches run again next scan)
         new = 0
         if not posts and sysname in HTML_SYSTEMS:
             dbg = DEBUG_DIR / f"{DEBUG_TAG}.html"
