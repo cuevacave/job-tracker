@@ -268,11 +268,14 @@ def main():
             import watcher
             tr = common.Tracker()
             shown = watcher.run(tr)
-            if linkcheck.due():
-                try:
+            try:  # weekly: every saved job; other days: the top of your apply order
+                top = int(common.num(tr.s.get("linkcheck_top"), 15))
+                if linkcheck.due():
                     linkcheck.expire_closed(tr)
-                except Exception as e:
-                    print(f"  (Skipped the open-posting check: {type(e).__name__})")
+                elif top > 0:
+                    linkcheck.expire_closed(tr, limit=top)
+            except Exception as e:
+                print(f"  (Skipped the open-posting check: {type(e).__name__})")
             tr.save()
         found = [r for r in shown if not r.get("filtered")]
         best = [r for r in found if r.get("loc_tier") in (1, 2)]

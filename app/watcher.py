@@ -2334,11 +2334,14 @@ def recheck_matches(tr):
 def scan(tr, ai, priorities=None, area=None, deep=None):
     shown = run(tr, priorities=priorities, area=area, deep=deep)
     import linkcheck
-    if linkcheck.due():  # once a week: are your saved jobs still open?
-        try:
+    try:  # once a week: are your saved jobs still open? Every other day: the top of your apply order
+        top = int(num(tr.s.get("linkcheck_top"), 15))
+        if linkcheck.due():
             linkcheck.expire_closed(tr)
-        except Exception as e:
-            print(f"\n  (Skipped the open-posting check: {type(e).__name__})")
+        elif top > 0:
+            linkcheck.expire_closed(tr, limit=top)
+    except Exception as e:
+        print(f"\n  (Skipped the open-posting check: {type(e).__name__})")
     tr.save()
     found = [r for r in shown if not r.get("filtered")]  # real matches only; they come first on the tab too
     n_grey = len(shown) - len(found)

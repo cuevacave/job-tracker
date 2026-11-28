@@ -3,7 +3,9 @@
 check_open(link) -> "open" | "closed" | "unknown". Only clear signs count as closed (page not found, "no longer
 available", a job board's own feed saying the job is gone). A timeout or an odd page is "unknown" and never counts.
 
-expire_closed(tr) marks a job Expired only after two "closed" answers on different days. Applied jobs are never
+expire_closed(tr) marks a job Expired only after two "closed" answers on different days. Once a week it checks every
+saved job and New Matches row; on the other days (limit=N) just the top N jobs of your apply order, so the jobs
+you're about to apply to are never more than a day old. Every answer is remembered (link_label) for jobs.csv. Applied jobs are never
 touched. Undecided New Matches rows whose posting closed are removed (and stay remembered, so never shown again).
 """
 from __future__ import annotations
@@ -142,8 +144,39 @@ def due() -> bool:
         return True
 
 
-def expire_closed(tr, verbose=True) -> dict:
-    """Check saved (not applied) jobs and undecided New Matches rows. Returns counts."""
+def link_label(link, st=None) -> str:
+    """The latest check of this posting, for jobs.csv's Link Check column: 'Open (11/24)', 'Looked closed once
+    (11/24)', 'Closed (11/24)', "Couldn't tell (11/24)", or '' if never checked."""
+    st = st if st is not None else load_state()
+    v = (st.get("link_seen") or {}).get(norm_url(str(link or "")))
+    if not v:
+        return ""
+    verdict, day = v[0], v[1]
+    try:
+        d = __import__("datetime").date.fromisoformat(day).strftime("%m/%d")
+    except (TypeError, ValueError):
+        d = "?"
+    out = {"open": f"Open ({d})", "closed": f"Looked closed once ({d})", "gone": f"Closed ({d})"}.get(
+        verdict, f"Couldn't tell ({d})")
+    first = (st.get("closing") or {}).get(norm_url(str(link or "")))
+    if verdict == "unknown" and first:  # looked closed earlier, couldn't tell since
+        try:
+            out += f"; looked closed {__import__('datetime').date.fromisoformat(first):%m/%d}"
+        except ValueError:
+            pass
+    return out
+
+
+def top_jobs(tr, n: int) -> list:
+    """The first n jobs of your apply order (To Apply, not applied)."""
+    from common import CLOSED
+    jobs = [j for j in tr.jobs if j.get("status") not in CLOSED and j.get("applied") != "Yes" and j.get("link")]
+    return sorted(jobs, key=tr.apply_rules().job_key)[:n]  # the same order as jobs.csv's Apply Rank
+
+
+def expire_closed(tr, verbose=True, limit=None) -> dict:
+    """Check saved (not applied) jobs and undecided New Matches rows, or with limit=N only the top N jobs of your
+    apply order. Returns counts."""
     import sheets
     try:
         import watcher
@@ -152,24 +185,31 @@ def expire_closed(tr, verbose=True) -> dict:
         pass
     st = load_state()
     pending = st.setdefault("closing", {})  # link -> date of the first "closed" answer
-    jobs = [j for j in tr.jobs if j.get("status") == "Saved" and j.get("applied") != "Yes" and j.get("link")]
-    nm = [r for r in sheets.read_new_matches(tr.wb)]
+    if limit:
+        jobs, nm = top_jobs(tr, limit), []
+    else:
+        jobs = [j for j in tr.jobs if j.get("status") == "Saved" and j.get("applied") != "Yes" and j.get("link")]
+        nm = [r for r in sheets.read_new_matches(tr.wb)]
     nm_open = [r for r in nm if not str(r.get("action") or "").strip() and isinstance(r.get("link"), str)]
     links = sorted({str(j["link"]) for j in jobs} | {r["link"] for r in nm_open})
     if verbose:
-        print(f"\n  Checking whether {len(links)} saved job posting{'s are' if len(links) != 1 else ' is'} still open...",
-              end="", flush=True)
+        what = f"the top {len(links)} jobs to apply to are" if limit else \
+            f"{len(links)} saved job posting{'s are' if len(links) != 1 else ' is'}"
+        print(f"\n  Checking whether {what} still open...", end="", flush=True)
     t0 = time.time()
     res = check_many(links)
     expired, first, dropped = [], 0, 0
     gone = set()
+    seen = st.setdefault("link_seen", {})  # link -> [latest answer, date], for jobs.csv's Link Check column
     for link, v in res.items():
         key = norm_url(link)
+        seen[key] = [v, today().isoformat()]
         if v == "closed":
             when = pending.get(key)
             if when and when < today().isoformat():
                 gone.add(link)
                 pending.pop(key, None)
+                seen[key] = ["gone", today().isoformat()]
             elif not when:
                 pending[key] = today().isoformat()
                 first += 1
@@ -207,7 +247,8 @@ def expire_closed(tr, verbose=True) -> dict:
     dropped = len(nm) - len(keep)
     if dropped:
         sheets.write_new_matches(tr.wb, keep, n_new=0)
-    st["link_check"] = today().isoformat()
+    if not limit:
+        st["link_check"] = today().isoformat()
     save_state(st)
     if verbose:
         unknown = sum(1 for v in res.values() if v == "unknown")

@@ -5,6 +5,7 @@ import re
 import sys
 import time
 
+import common
 import perks
 import scoring
 from common import (AI, POSTINGS_DIR, Tracker, clipboard_get, clipboard_set, fmt_money, fmt_pay, norm_url, num,
@@ -371,6 +372,15 @@ def add_one(tr, ai, url, hint=None, quick=False):
             print(f"  Requirements: {rc['requirements']}")
     except (Exception, StopIteration):
         pass
+    dup = tr.find_duplicate({**job, "link": url})
+    if dup:  # same requisition ID or word-for-word the same posting, reached through another link
+        if not common._direct(dup.get("link")) and common._direct(url):
+            dup["link"] = url  # keep the job's own page rather than a search-results address
+        if quick:
+            return "exists"
+        print(f"\n  Already tracked: #{dup['id']} {dup.get('title')} @ {dup.get('company')} is this same job "
+              f"(same requisition ID or identical posting, different link). Not added again.")
+        return
     applied = False  # a job moves to Applied when the resume builder's log shows a Submitted date
     job.update({"id": tr.next_id(), "date_added": today(), "last_update": today()})
     if d.get("_ai_used"):

@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 import re
+from urllib.parse import urlparse
 import shutil
 import subprocess
 import sys
@@ -296,6 +297,9 @@ SETTINGS = [
      "systems, thermal, math/controls, CFD, wrong field (CS/EE/wireless), link broken / closed, not interested",
      "The reasons offered when you skip a job on My Job Board (keys 1-9), comma-separated. 'Other' lets you type "
      "your own.", True, None),
+    ("linkcheck_top", "Link check: top jobs checked daily", 15,
+     "Every scan checks whether the first this-many jobs of your apply order are still open (all saved jobs are "
+     "checked once a week). The answer is in jobs.csv's Link Check column. 0 = only the weekly check.", True, None),
     ("review_interest_reasons", "Review: interesting reasons",
      "deep robotics, data / ML, controls, cool company, side project idea",
      "Offered when you mark a job Interesting on My Job Board (key I, then 1-9): jobs that aren't a fit now but "
@@ -655,11 +659,75 @@ class Tracker:
         return int(max([num(j.get("id"), 0) for j in self.jobs] + [0])) + 1
 
     def find_by_link(self, url):
-        nu = norm_url(url)
+        nu = link_identity(url)
         for j in self.jobs:
-            if j.get("link") and norm_url(str(j["link"])) == nu:
+            if j.get("link") and link_identity(str(j["link"])) == nu:
                 return j
         return None
+
+    def same_job(self, a: dict, b: dict) -> bool:
+        """The same posting twice: same page, or same company and the same requisition ID, or same company, same
+        location and word-for-word the same description (the same text in two places is two jobs)."""
+        if a is b:
+            return False
+        if a.get("link") and b.get("link") and link_identity(str(a["link"])) == link_identity(str(b["link"])):
+            return True
+        ca, cb = self._norm_name(a.get("company") or ""), self._norm_name(b.get("company") or "")
+        if not ca or ca != cb:
+            return False
+        ra, rb = job_ref(a.get("link"), a.get("description")), job_ref(b.get("link"), b.get("description"))
+        if ra and rb:
+            return ra == rb  # two requisition IDs decide (a company can post the same text for two openings)
+        da, db = " ".join(str(a.get("description") or "").split()), " ".join(str(b.get("description") or "").split())
+        same = lambda k: " ".join(str(a.get(k) or "").lower().split()) == " ".join(str(b.get(k) or "").lower().split())
+        return len(da) >= 400 and da == db and same("location") and same("title")
+
+    def find_duplicate(self, job: dict):
+        """A job already on your tracker that is this same posting (see same_job), or None."""
+        return next((j for j in self.jobs if self.same_job(job, j)), None)
+
+    def duplicate_pairs(self) -> list:
+        """(a, b) pairs of live jobs that are the same posting, to look at before merging."""
+        live = [j for j in self.jobs if j.get("status") not in CLOSED]
+        return [(a, b) for i, a in enumerate(live) for b in live[i + 1:] if self.same_job(a, b)]
+
+    def merge_duplicates(self, verbose=True, only=None) -> list:
+        """Live jobs listed twice: keep the copy with the job's own link (else the older one), fill its blanks from
+        the other, and mark the other Skipped with a note. Applied copies are never dismissed. only = a set of Job IDs
+        (just pairs with one of them). Returns [(kept, dropped)]."""
+        live = [j for j in self.jobs if j.get("status") not in CLOSED]
+        out, gone = [], set()
+        for i, a in enumerate(live):
+            for b in live[i + 1:]:
+                if only and not ({a.get("id"), b.get("id")} & only):
+                    continue
+                if id(a) in gone or id(b) in gone or not self.same_job(a, b):
+                    continue
+                if (a.get("applied") == "Yes") != (b.get("applied") == "Yes"):
+                    keep, drop = (a, b) if a.get("applied") == "Yes" else (b, a)
+                elif _direct(a.get("link")) != _direct(b.get("link")):
+                    keep, drop = (a, b) if _direct(a.get("link")) else (b, a)
+                else:
+                    keep, drop = (a, b) if num(a.get("id"), 0) <= num(b.get("id"), 0) else (b, a)
+                if drop.get("applied") == "Yes":
+                    continue  # both applied: leave them for you
+                for k, v in drop.items():
+                    if k not in ("id", "link", "status", "notes", "last_update", "date_added") and v not in (None, "") \
+                            and keep.get(k) in (None, ""):
+                        keep[k] = v
+                if drop.get("notes"):
+                    keep["notes"] = (str(keep.get("notes") or "") + f" [From #{drop['id']}: {drop['notes']}]").strip()
+                drop["status"] = "Skipped"
+                drop["last_update"] = today()
+                drop["next_action"] = None
+                drop["notes"] = (str(drop.get("notes") or "") +
+                                 f" [Duplicate of #{keep['id']} (same job), {today():%m/%d}]").strip()
+                gone.add(id(drop))
+                out.append((keep, drop))
+                if verbose:
+                    print(f"  #{drop['id']} is the same job as #{keep['id']} ({keep.get('company')}: "
+                          f"{keep.get('title')}); kept #{keep['id']}, #{drop['id']} marked Skipped.")
+        return out
 
     def add(self, job: dict) -> dict:
         if job.get("company"):
@@ -770,7 +838,7 @@ class Tracker:
     CSV_KEYS = ["id", "priority", "company", "title", "track", "role_type", "posted", "deadline", "location", "area",
                 "loc_tier", "co_priority", "years_req", "work_mode", "pay_min", "pay_max", "pay_unit", "status",
                 "applied", "date_applied", "resume", "next_action", "link", "requirements", "fit_score", "fit_notes", "notes",
-                "date_added", "emp_type", "description", "apply_group", "apply_rank"]
+                "date_added", "emp_type", "description", "apply_group", "apply_rank", "link_check"]
 
     def archive_old(self):
         """Expired / Skipped jobs untouched for 60+ days leave the workbook for app/archive.csv; their links are
@@ -819,7 +887,9 @@ class Tracker:
             with open(tmp, "w", newline="", encoding="utf-8-sig") as f:
                 w = csv.writer(f)
                 names = {"priority": "Priority Score", "requirements": "Requirements", "apply_group": "Apply Group",
-                         "apply_rank": "Apply Rank"}
+                         "apply_rank": "Apply Rank", "link_check": "Link Check"}
+                import linkcheck
+                lc_state = load_state()
                 w.writerow([names.get(k) or HEADER.get(k, k) for k in self.CSV_KEYS])
                 for j in rows:
                     vals = []
@@ -832,6 +902,8 @@ class Tracker:
                             v = rules.group(j.get("company"), j.get("link"))
                         elif k == "apply_rank":
                             v = rank.get(id(j))
+                        elif k == "link_check":
+                            v = linkcheck.link_label(j.get("link"), lc_state)
                         else:
                             v = j.get(k)
                         vals.append(v.isoformat() if isinstance(v, (dt.date, dt.datetime)) else ("" if v is None else v))
@@ -970,6 +1042,35 @@ def add_log(wb, sheet, values: list):
             c.value = "Open in Gmail"
             c.style = "Hyperlink"
     return r
+
+
+def link_identity(u: str) -> str:
+    """norm_url, and for Workday also without the language part and the search that led to the job
+    (.../en-US/Site/job/...?q=engineer&locationCountry=... is the same page as .../Site/job/...)."""
+    n = norm_url(u)
+    if "myworkdayjobs.com" in n or "myworkdaysite.com" in n:
+        n = re.sub(r"/[a-z]{2}-[a-z]{2}(?=/)", "", n.split("?")[0], count=1)
+    return n
+
+
+REQ_IN_DESC = re.compile(r"(?:requisition|req\.?|job)\s*(?:id|#|number|no\.?)\s*[:#]?\s*([A-Z]{0,4}-?\d{4,}[A-Z0-9-]*)", re.I)
+
+
+def job_ref(link: str, desc: str = "") -> str | None:
+    """The employer's requisition ID (Workday R78708 from '..._R78708-1'), or one stated in the posting."""
+    path = urlparse(str(link or "")).path if link else ""
+    if "myworkday" in str(link or ""):
+        m = re.search(r"_([A-Za-z]{0,4}-?\d{4,}[A-Za-z0-9]*)(?:-\d{1,2})?/?$", path)
+        if m:
+            return m.group(1).upper()
+    m = REQ_IN_DESC.search(str(desc or "")[:20000])
+    return m.group(1).upper().rstrip("-") if m else None
+
+
+def _direct(link: str) -> bool:
+    """A job's own page, not reached through a search (no query string, no language part)."""
+    s = str(link or "")
+    return "?" not in s and not re.search(r"/[a-z]{2}-[A-Z]{2}/", s)
 
 
 def norm_url(u: str) -> str:
