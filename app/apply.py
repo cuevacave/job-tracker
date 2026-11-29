@@ -4,11 +4,13 @@ Groups come from two Settings rows (your data, kept in the workbook): "Apply: re
 "Apply: top companies". Every other company is Other.
 
 Order:
-  1. Location Tier: Tier 1 first, then Tier 2, then jobs whose place is unclear, then Tier 3, then Tier 4
-  2. within a tier: Referral, then Top, then Other
-  3. within a group: jobs whose fit is below "Apply: fit threshold" go last (never hidden); then fit in steps of 2
-     (8-10, 6-8, ...); within a step, years asked 0-2, then not stated, then more; then fit, highest first;
-     then newest posting first.
+  1. jobs in Tier 1-2 (Home and your Areas): Referral, then Top, then Other
+  2. everything else (Tier 3-4, remote, place unclear): Referral, then Top, then Other
+Within a group: jobs whose fit is below "Apply: fit threshold" go last (never hidden); the rest by fit in steps of
+2 (8-10, 6-8, ...), where a Tier 1 job counts 2 points higher (Pittsburgh at 7 sits with Tier 2 jobs at 9); within
+a step, years asked 0-2, then not stated, then more; then the freshest first, where a job never counts as older than
+the days it has left before its deadline (posted 4 days ago with 1 day left = as urgent as one posted today);
+then fit.
 """
 from __future__ import annotations
 
@@ -16,6 +18,18 @@ import datetime as dt
 import re
 
 GROUPS = ("Referral", "Top", "Other")
+TIER1_BONUS = 2.0  # inside Tier 1-2, a Tier 1 job sorts as if its fit were this much higher
+
+
+def effective_age(posted, deadline=None, today=None) -> int:
+    """Days since posted, but never more than the days left before the deadline minus one: a job closing tomorrow
+    is as urgent as one posted today. A passed deadline is ignored (many stay open); no date at all = 999."""
+    today = today or dt.date.today()
+    p, d = _date(posted), _date(deadline)
+    age = (today - p).days if p else 999
+    if d and d >= today:
+        age = min(age, max(0, (d - today).days - 1))
+    return max(0, age)
 
 
 def _list(v) -> list:
@@ -91,24 +105,25 @@ class ApplyRules:
             return "Top"
         return "Other"
 
-    def key(self, company, link, tier, years, fit, posted):
+    def key(self, company, link, tier, years, fit, posted, deadline=None):
         """Sort key: smaller = apply first."""
         g = GROUPS.index(self.group(company, link))
         t = _num(tier)
-        t = 2.5 if t is None else t
+        block = 0 if t is not None and t <= 2 else 1
         f = _num(fit)
         low = 1 if (f is not None and f < self.fit_min) else 0
         fv = f if f is not None else 5.0
-        band = min(4, int(fv // 2))  # 8-10, 6-8, 4-6, 2-4, 0-2
+        bonus = TIER1_BONUS if (block == 0 and t == 1) else 0.0
+        band = int((min(9.99, fv) + bonus) // 2)  # 8-10 = 4, 6-8 = 3, ...; a Tier 1 job at 8+ = 5, above them all
         y = years_number(years)
         yb = 0 if (y is not None and y <= 2) else (1 if y is None else 2)
-        p = _date(posted)
-        return (t, g, low, -band, yb, -fv, -(p.toordinal() if p else 0))
+        return (block, g, low, -band, 0 if block == 0 else (t if t is not None else 3.5), yb,
+                effective_age(posted, deadline), -fv)
 
     def job_key(self, j: dict):
         """For a tracker job (To Apply / jobs.csv)."""
         return self.key(j.get("company"), j.get("link"), j.get("loc_tier"), j.get("years_req"), j.get("fit_score"),
-                        j.get("posted") or j.get("date_added"))
+                        j.get("posted") or j.get("date_added"), j.get("deadline"))
 
     def row_key(self, r: dict):
         """For a New Matches row."""

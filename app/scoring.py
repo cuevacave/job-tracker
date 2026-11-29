@@ -397,10 +397,11 @@ W_CORE, W_NORMAL, W_COMMON = 2.0, 1.0, 0.3
 KW_TARGET = 10.0  # this much credit = 10/10 (e.g. five core skills each mentioned twice)
 
 
-def keyword_score(title, desc, kws, core=(), common=(), minus=()):
+def keyword_score(title, desc, kws, core=(), common=(), minus=(), soft_minus=False):
     """0-10 from the fit word lists. A word in the title counts 1.5x, mentioned twice or more in the posting 1x, once
     0.5x; times its weight (core 2, Fit keywords 1, common words 0.3). Minus words subtract: -3 in the title, -1.5
-    mentioned twice or more, -0.5 once. Benefits/legal text is ignored. Returns (score, hits, missing)."""
+    mentioned twice or more, -0.5 once (soft_minus: a single mention doesn't count). Benefits/legal text is ignored.
+    Returns (score, hits, missing)."""
     if not core and not kws:
         return None, [], []  # no keywords of your own yet: Fit stays neutral on words
     lists = [(k, W_CORE) for k in core] + [(k, W_NORMAL) for k in kws] + [(k, W_COMMON) for k in common]
@@ -427,10 +428,36 @@ def keyword_score(title, desc, kws, core=(), common=(), minus=()):
             hits.append("minus " + k + " (title)")
         else:
             n = len(rx.findall(rel))
-            if n:
+            if n >= 2 or (n and not soft_minus):
                 score -= 1.5 if n >= 2 else 0.5
                 hits.append("minus " + k)
     return max(0.0, min(10.0, score)), hits, missing
+
+
+TITLE_FLOOR = 6.0
+
+
+TITLE_LEVEL_RX = re.compile(r"(?<![\w&])(?:I{1,3}|IV|[1-4]|entry[\s-]level|early[\s-]career|new[\s-]grad(?:uate)?|"
+                            r"associate|asc|junior|jr\.?|level\s*[1-4]|level\s*I{1,3})(?![\w&])", re.I)
+
+
+def core_title(title: str) -> str:
+    """The title without its level and its specifics: 'Mechanical Engineer II - Satellite Hardware' and
+    'Associate Mechanical Engineer (Onsite)' are both 'mechanical engineer'."""
+    t = re.split(r"\s+[-–—|:]\s+|[,(–—|:]", str(title or ""), maxsplit=1)[0]
+    t = TITLE_LEVEL_RX.sub(" ", t)
+    return " ".join(re.findall(r"[a-z0-9&]+", t.lower()))
+
+
+def target_title(title, s, minus=()) -> str | None:
+    """The Settings > Fit: target titles entry this title is, or None. The title, without its level and anything
+    after a dash, comma or bracket, must be exactly that title: 'Quality Engineer I' is 'Quality Engineer',
+    'Image Quality Engineer' isn't. A title with one of your minus words in it doesn't count."""
+    if any(_kw_rx(m).search(title or "") for m in minus):
+        return None
+    core = core_title(title)
+    return next((w for w in split_list((s or {}).get("fit_titles"))
+                 if core == " ".join(re.findall(r"[a-z0-9&]+", w.lower()))), None)
 
 
 def role_bonus(title, s) -> tuple:
@@ -487,8 +514,11 @@ def fit(job: dict, s: dict, ai=None):
     req = reqcheck.years_required(desc, reqcheck.my_degree_level(s), s.get("watch_pref_words"))[0]
     lvl = level_score(req, my_years, title, s)
     kl = kw_lists(s)
-    kw, hits, missing = keyword_score(title, desc, kl["normal"], kl["core"], kl["common"], kl["minus"])
+    target = target_title(title, s, kl["minus"])
+    kw, hits, missing = keyword_score(title, desc, kl["normal"], kl["core"], kl["common"], kl["minus"],
+                                      soft_minus=bool(target))
     rb, role = role_bonus(title, s)
+    entry = bool(target) and any(_level_rx(w).search(title) for w in split_list(s.get("fit_entry_words")))
 
     ai_res = None
     bg = str(s.get("background") or "").strip()
@@ -511,6 +541,10 @@ def fit(job: dict, s: dict, ai=None):
         relevance = kw if kw is not None else 5.0
     if rb:
         relevance = max(0.0, min(10.0, relevance + rb))
+    if target:  # a plain 'Mechanical Engineer I' posting is written in plain words; its title says what it is
+        relevance = max(relevance, TITLE_FLOOR)
+        if entry:
+            relevance = min(10.0, relevance + 1)
     level_factor = 0.4 + 0.06 * level if level is not None else 0.9
     score = relevance * level_factor
 
@@ -523,6 +557,8 @@ def fit(job: dict, s: dict, ai=None):
         bits.append(f"Keywords {rhu(kw, 1):g}")
     if rb:
         bits.append(f"Role {role} {rb:+g}")
+    if target:
+        bits.append(f"Title '{target}': at least {TITLE_FLOOR:g}" + (" · entry level +1" if entry else ""))
     notes = [" · ".join(bits)]
     if ai_res and ai_res["strengths"]:
         notes.append("+ " + ", ".join(ai_res["strengths"]))

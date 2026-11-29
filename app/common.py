@@ -173,6 +173,14 @@ SETTINGS = [
     ("fit_minus", "Fit: minus words (lower the score)", "",
      "Skills or fields you don't want (e.g. firmware, RF, machine learning). Each one in the title, or mentioned "
      "twice in the posting, lowers the Fit score; one passing mention lowers it a little. Never hides a job.", True, None),
+    ("fit_titles", "Fit: target titles (at least 6)", "",
+     "Job titles you'd apply to on the title alone, comma-separated (e.g. Mechanical Engineer, Manufacturing "
+     "Engineer). A matching title (all its words, any order) gets a Fit of at least 6 before the experience check, "
+     "so a plain entry-level posting isn't buried under niche ones; a single passing mention of a minus word "
+     "doesn't count against it. Blank = off.", True, None),
+    ("fit_entry_words", "Fit: entry-level title words (+1)", "I, 1, entry level, early career, new grad, associate, junior",
+     "With a target title, one of these in the title adds 1 to Fit (Mechanical Engineer I, Associate Design "
+     "Engineer).", True, None),
     ("fit_role_order", "Fit: role order (best first)", "",
      "Role Types from best to worst, groups separated by > and types within a group by commas, e.g. Design / R&D > "
      "Manufacturing & Process, Quality & Reliability, Test & Validation > Systems. The first group gets +1 Fit, the "
