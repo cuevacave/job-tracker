@@ -510,6 +510,7 @@ PAGE_HTML = r"""<!doctype html><html lang="en"><head><meta charset="utf-8">
 :root{--bg:#f6f7f9;--card:#fff;--fg:#1f2328;--mut:#5b6472;--line:#dfe3e8;--acc:#0b63ce;--ok:#1a7f37;--no:#b42318;--warn:#b54708;--warnbg:#fff4e5;--chip:#eef1f5}
 @media (prefers-color-scheme:dark){:root{--bg:#0f1115;--card:#171a20;--fg:#e6e9ee;--mut:#9aa3af;--line:#2a2f38;--acc:#4c9aff;--ok:#3fb950;--no:#f85149;--warn:#f0a35e;--warnbg:#2b2113;--chip:#232833}}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+header a.ext{font-size:14px;color:var(--acc);text-decoration:none;white-space:nowrap}header a.ext:hover{text-decoration:underline}
 header{position:sticky;top:0;z-index:5;background:var(--card);border-bottom:1px solid var(--line);padding:10px 20px;display:flex;gap:16px;align-items:center;flex-wrap:wrap}
 h1{font-size:17px;margin:0 8px 0 0}.tabs button{border:0;background:none;color:var(--mut);font:inherit;padding:6px 10px;border-radius:6px;cursor:pointer}
 .tabs button.on{background:var(--chip);color:var(--fg);font-weight:600}.sp{flex:1}
@@ -546,7 +547,7 @@ button.act:hover{border-color:var(--acc)}main{max-width:980px;margin:0 auto;padd
 </style></head><body>
 <header><h1>My Job Board</h1>
 <div class="tabs"><button data-t="review" class="on">To review</button><button data-t="greyed">Greyed</button><button data-t="skipped">Skipped</button><button data-t="interesting">Interesting</button><button data-t="settings">Settings</button></div>
-<div class="sp"></div><span class="pend" id="pend"></span><button class="act" id="save">Save to workbook</button><button class="act" id="quit">Done: save and close</button></header>
+<div class="sp"></div><a class="ext" href="http://127.0.0.1:8790/" target="_blank" rel="noopener" title="The Resume Builder's review page (start it with My Resumes.command in the Resume Builder folder)">My Resumes ↗</a><span class="pend" id="pend"></span><button class="act" id="save">Save to workbook</button><button class="act" id="quit">Done: save and close</button></header>
 <div id="cover"><div><b id="covt">Saving to the workbook...</b><p id="covp"></p></div></div>
 <main><div class="msg" id="msg"></div><div id="filters"></div><div id="nudge"></div><div id="list"></div><div class="nav" id="nav"></div>
 <p class="help">Keys: <b>A</b> add · <b>S</b> skip (then a number for the reason, <b>O</b> to type your own, Enter for none) · <b>I</b> interesting, for a side project (reasons the same way) · <b>L</b> later · <b>J/K</b> next/previous job · <b>E</b> description · <b>N/P</b> next/previous 5 · <b>F</b> show/hide the view options<br>Your decisions are recorded as you go and written to the workbook when you press <b>Save</b> or <b>Done</b> (or close the Terminal window).</p></main>
