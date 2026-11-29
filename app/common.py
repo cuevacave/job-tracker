@@ -906,6 +906,8 @@ class Tracker:
                             v = rank.get(id(j))
                         elif k == "link_check":
                             v = linkcheck.link_label(j.get("link"), lc_state)
+                        elif k == "company":  # your own note in the Watchlist name isn't part of it
+                            v = NOTE_IN_NAME.sub("", str(j.get("company") or "")).strip() or j.get("company")
                         else:
                             v = j.get(k)
                         vals.append(v.isoformat() if isinstance(v, (dt.date, dt.datetime)) else ("" if v is None else v))
@@ -913,6 +915,9 @@ class Tracker:
             os.replace(tmp, ROOT / "jobs.csv")
         except OSError:
             pass
+
+
+NOTE_IN_NAME = re.compile(r"\s*\((?:referral|referred|ref|via referral)\)\s*$", re.I)
 
 
 def _req_summary(j, s):
