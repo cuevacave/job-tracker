@@ -437,6 +437,39 @@ def interesting_item(d: dict, live: dict | None) -> dict:
     return r
 
 
+RESUMES_URL = "http://127.0.0.1:8790/"
+RESUMES_CMD = common.ROOT.parent / "Resume Builder" / "My Resumes.command"
+_resumes_started = [0.0]
+
+
+def _port_open(port: int) -> bool:
+    import socket
+    try:
+        with socket.create_connection(("127.0.0.1", port), timeout=0.5):
+            return True
+    except OSError:
+        return False
+
+
+def open_resumes() -> dict:
+    """The My Resumes link: open the Resume Builder's page if it's running; otherwise start it, the same as
+    double-clicking My Resumes.command (it opens its own tab when it's ready)."""
+    if _port_open(8790):
+        return {"state": "running", "url": RESUMES_URL}
+    if not RESUMES_CMD.exists():
+        return {"state": "missing", "message": f"Couldn't find My Resumes.command in {RESUMES_CMD.parent}. "
+                                                "Start the Resume Builder from its own folder."}
+    if time.time() - _resumes_started[0] > 30:  # a second click while it's starting doesn't start a second copy
+        import subprocess
+        try:
+            subprocess.Popen(["open", str(RESUMES_CMD)])
+        except OSError as e:
+            return {"state": "missing", "message": f"Couldn't start My Resumes ({e}). Double-click "
+                                                    "My Resumes.command in the Resume Builder folder."}
+        _resumes_started[0] = time.time()
+    return {"state": "starting", "message": "Starting My Resumes... its page opens in its own tab in a few seconds."}
+
+
 def status() -> dict:
     p = load_pending()
     return {"pending": len(p["decisions"]) + (1 if p["settings"] else 0), "excel": excel_open(),
@@ -493,6 +526,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(save_settings(body))
             if self.path == "/api/apply":
                 return self._send(apply_now())
+            if self.path == "/api/open-resumes":
+                return self._send(open_resumes())
             if self.path == "/api/quit":
                 res = apply_now()
                 self._send(res)
@@ -547,7 +582,7 @@ button.act:hover{border-color:var(--acc)}main{max-width:980px;margin:0 auto;padd
 </style></head><body>
 <header><h1>My Job Board</h1>
 <div class="tabs"><button data-t="review" class="on">To review</button><button data-t="greyed">Greyed</button><button data-t="skipped">Skipped</button><button data-t="interesting">Interesting</button><button data-t="settings">Settings</button></div>
-<div class="sp"></div><a class="ext" href="http://127.0.0.1:8790/" target="_blank" rel="noopener" title="The Resume Builder's review page (start it with My Resumes.command in the Resume Builder folder)">My Resumes ↗</a><span class="pend" id="pend"></span><button class="act" id="save">Save to workbook</button><button class="act" id="quit">Done: save and close</button></header>
+<div class="sp"></div><a class="ext" id="resumes" href="http://127.0.0.1:8790/" target="_blank" rel="noopener" title="The Resume Builder's review page (started for you if it isn't running)">My Resumes ↗</a><span class="pend" id="pend"></span><button class="act" id="save">Save to workbook</button><button class="act" id="quit">Done: save and close</button></header>
 <div id="cover"><div><b id="covt">Saving to the workbook...</b><p id="covp"></p></div></div>
 <main><div class="msg" id="msg"></div><div id="filters"></div><div id="nudge"></div><div id="list"></div><div class="nav" id="nav"></div>
 <p class="help">Keys: <b>A</b> add · <b>S</b> skip (then a number for the reason, <b>O</b> to type your own, Enter for none) · <b>I</b> interesting, for a side project (reasons the same way) · <b>L</b> later · <b>J/K</b> next/previous job · <b>E</b> description · <b>N/P</b> next/previous 5 · <b>F</b> show/hide the view options<br>Your decisions are recorded as you go and written to the workbook when you press <b>Save</b> or <b>Done</b> (or close the Terminal window).</p></main>
@@ -620,6 +655,8 @@ async function settings(){const s=await api("/api/settings");$("#nav").innerHTML
 <div class="btns"><button class="add" id="s_save">Save settings</button></div></div>`;
 $("#s_save").onclick=async()=>{const st=await api("/api/settings",{apply_referral:$("#s_ref").value,apply_top:$("#s_top").value,apply_fit_min:$("#s_fit").value,review_watch_outs:$("#s_watch").value,review_skip_reasons:$("#s_reasons").value,review_interest_reasons:$("#s_ints").value});pend(st);const s2=await api("/api/settings");reasons=s2.reasons||[];ints=s2.ints||[];msg("Settings recorded; they go into the workbook with your next Save.")}}
 document.querySelectorAll(".tabs button").forEach(b=>b.onclick=()=>{document.querySelectorAll(".tabs button").forEach(x=>x.classList.toggle("on",x===b));tab=b.dataset.t;page=0;focus=0;load()});
+$("#resumes").onclick=async e=>{e.preventDefault();const w=window.open("about:blank","_blank");const r=await api("/api/open-resumes",{});
+if(r.state==="running"){if(w)w.location.href=r.url;else window.open(r.url,"_blank")}else{if(w)w.close();msg(r.message)}};
 $("#save").onclick=async()=>{if(await save(false)){const t=$("#msg").textContent;await load();msg(t)}};$("#quit").onclick=()=>save(true);
 document.addEventListener("keydown",e=>{if(!data||!data.cards||tab==="settings"||e.metaKey||e.ctrlKey||e.target.matches("input,textarea"))return;const k=e.key.toLowerCase();const el=document.querySelector(`.card[data-i="${focus}"]`);
 if(el&&el.dataset.asking){const kind=el.dataset.asking,list=kind==="skip"?reasons:ints;if(/^[1-9]$/.test(k)&&list[+k-1]){choose(focus,kind,list[+k-1]);e.preventDefault()}else if(k==="o"){other(focus);e.preventDefault()}else if(k==="enter"){choose(focus,kind,"");e.preventDefault()}else if(k==="escape"){delete el.dataset.asking;el.querySelectorAll(".reasons").forEach(r=>r.classList.remove("on"))}return}
