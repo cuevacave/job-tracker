@@ -750,6 +750,8 @@ class Tracker:
     def import_resume_log(self, verbose=True) -> int:
         """Read ../Resume Builder/resume_log.csv (if it's there) and, matching by Job ID: fill Resume Version, and move
         a job to Applied only when its Submitted column has a date (a resume being made is not an application).
+        An Expired date (you pressed "Job Expired" in My Resumes) marks a job you haven't applied to Expired, once per
+        date: reopen it here and it stays open; clearing the date in My Resumes changes nothing here.
         The newest row per Job ID wins. This file is never written by the tracker."""
         import csv
         if not RESUME_LOG.exists():
@@ -782,10 +784,30 @@ class Tracker:
             except (TypeError, ValueError):
                 pass
         n = 0
+        st = load_state()
+        handled = st.setdefault("rb_expired", {})  # Job ID -> the Expired date already acted on (each date once)
+        st_changed = False
         for jid, (_, r) in latest.items():
             j = by_id.get(jid)
             if j is None:
                 continue
+            gone = d(r.get("expired"))  # "Job Expired" pressed in My Resumes (older logs have no such column)
+            if gone and handled.get(jid) != gone.isoformat():
+                handled[jid] = gone.isoformat()  # seen once: if you reopen the job later, it stays open
+                st_changed = True
+                if not d(r.get("submitted")) and j.get("applied") != "Yes" and j.get("status") not in CLOSED \
+                        and j.get("status") != "Applied":
+                    j["status"], j["last_update"], j["next_action"] = "Expired", today(), None
+                    j["notes"] = (str(j.get("notes") or "") +
+                                  f" [Expired {gone:%m/%d/%y}: posting closed, marked in My Resumes]").strip()
+                    n += 1
+                    if verbose:
+                        print(f"  Expired (marked in My Resumes): {str(j.get('company'))[:20]} - "
+                              f"{str(j.get('title'))[:45]}")
+                    if "Activity Log" in self.wb.sheetnames:
+                        add_log(self.wb, "Activity Log", [today(), "Resume Builder", "", "", "Expired", j.get("id"),
+                                                          j.get("company"),
+                                                          f"Posting closed before applying (marked {gone:%m/%d/%y})"])
             ver = str(r.get("resume version") or "").strip()
             if ver and j.get("resume") != ver:
                 j["resume"] = ver
@@ -805,6 +827,8 @@ class Tracker:
                 if "Activity Log" in self.wb.sheetnames:
                     add_log(self.wb, "Activity Log", [today(), "Resume Builder", "", ver, "Applied", j.get("id"),
                                                       j.get("company"), f"Submitted {sub:%m/%d/%y} with {ver or 'a resume'}"])
+        if st_changed:
+            save_state(st)
         return n
 
     def save(self):
