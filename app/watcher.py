@@ -641,6 +641,53 @@ CO_DEADLINE = None    # time.time() by which the company being read must finish 
 OVERTIME_NOTE = f"(stopped after {COMPANY_MINUTES} min: kept what was read; the rest is read next scan)"
 
 
+class OverTime(Exception):
+    """A company ran past its time limit inside a single request (a hung site, or the Mac asleep)."""
+
+
+_session_request = requests.Session.request
+
+
+def _guarded_request(self, *a, **k):
+    # the hard limit: once a company is past its time (plus a little for the page loops to stop by themselves),
+    # no further request is made for it; requests.get/post go through here too
+    if CO_DEADLINE is not None and time.time() > CO_DEADLINE + 30:
+        raise OverTime()
+    return _session_request(self, *a, **k)
+
+
+requests.Session.request = _guarded_request
+MAX_TRIES = 3  # a company that can't be read is tried in up to this many runs a day (the automatic scan's hourly retries)
+
+
+def _tries(st, name) -> dict:
+    t = (st.setdefault("tries", {}).get(name) or {})
+    return t if t.get("d") == today().isoformat() else {"d": today().isoformat(), "n": 0}
+
+
+def _tried(st, name, done=False):
+    """Count today's attempt at this company; done = read (fully, or cut short by the time limit with what it had)."""
+    t = _tries(st, name)
+    t["n"] = 99 if done else t["n"] + 1
+    st["tries"][name] = t
+
+
+def unfinished_today(tr, st=None) -> list:
+    """Active companies today's scans haven't read yet and that still have tries left (see MAX_TRIES)."""
+    import sheets
+    st = st or load_state()
+    out = []
+    for w in sheets.read_watchlist(tr.wb):
+        if not is_active(w) or not w.get("url"):
+            continue
+        name = w.get("company") or w["url"]
+        if to_date(w.get("checked")) == today():
+            continue
+        if _tries(st, name)["n"] < MAX_TRIES:
+            out.append(name)
+    return out
+
+
 def over_time(sysname) -> bool:
     """True once the company being read has used up its time (a stuck or very slow site): the caller keeps what it
     has read and stops. Last checked then stays put, so the next scan looks back far enough to cover the rest."""
@@ -1759,8 +1806,9 @@ def write_titles(log: list):
         pass
 
 
-def run(tr, interactive=True, priorities=None, area=None, deep=None):
+def run(tr, interactive=True, priorities=None, area=None, deep=None, resume=False):
     """Scan the Watchlist. priorities = a set like {1} or {1, 2}; None = every active company.
+    resume = only the companies today's earlier runs couldn't read (the automatic scan's hourly retries).
     area = part of an area name (e.g. 'boston'): only matches there are listed.
     deep = part of a company name: scan just that company (even if paused) for every open matching job, any age."""
     global WINDOW_DAYS, DEBUG_TAG, WALK_ONLY, CO_DEADLINE
@@ -1810,6 +1858,10 @@ def run(tr, interactive=True, priorities=None, area=None, deep=None):
             print("  Your Watchlist tab has no active companies yet. Add a company and its careers link there.")
         elif not active:
             print(f"  No active companies with priority {', '.join(map(str, sorted(priorities or [])))}.")
+        if resume:
+            left = set(unfinished_today(tr, st))
+            active = [w for w in active if (w.get("company") or w["url"]) in left]
+            print(f"  Finishing today's scan: {len(active)} compan{'ies' if len(active) != 1 else 'y'} still to read.")
     # a company that fails for a moment (timeout, dropped connection) is tried once more at the end of the run
     queue, later, retried = list(active), [], set()
     while queue or later:
@@ -1836,6 +1888,8 @@ def run(tr, interactive=True, priorities=None, area=None, deep=None):
             if sysname:
                 w["feed"] = json.dumps({"url": w["url"], "system": sysname, "params": params})
         if not sysname:
+            if not deep:
+                _tried(st, name, done=True)  # nothing to retry today
             w["result"], w["system"] = f"Not supported: {note}. Open one of its jobs, click Apply, and try that page's link (see README > Supported job sites).", "?"
             print(f"  {name}: {w['result']}")
             continue
@@ -1863,11 +1917,16 @@ def run(tr, interactive=True, priorities=None, area=None, deep=None):
         try:
             posts = FETCH[sysname](params, search)
         except Exception as e:
+            if not deep:
+                _tried(st, name)
             if sysname in HTML_SYSTEMS and getattr(getattr(e, "response", None), "status_code", 0) in (403, 429):
                 w["result"] = f"{sysname} blocked the check for now (too many requests?); try again later"
                 print(f"  {name} ({sysname}): {w['result']}")
                 continue
-            if isinstance(e, Timeout):
+            if isinstance(e, OverTime):
+                w["result"] = (f"took over {COMPANY_MINUTES} min without finishing (a stuck site, or the Mac asleep); "
+                               f"try again later")
+            elif isinstance(e, Timeout):
                 w["result"] = f"{sysname}'s site didn't answer in time; try again later"
             elif isinstance(e, NotJobData):
                 w["result"] = (f"{sysname} sent a web page instead of job data (usually maintenance or a temporary "
@@ -1875,7 +1934,7 @@ def run(tr, interactive=True, priorities=None, area=None, deep=None):
                                f"app/debug/{DEBUG_TAG}.html")
             else:
                 w["result"] = f"Error reading the job feed ({type(e).__name__}); try again later"
-            transient = isinstance(e, (Timeout, NetError, requests.exceptions.ChunkedEncodingError,
+            transient = isinstance(e, (Timeout, NetError, OverTime, requests.exceptions.ChunkedEncodingError,
                                        requests.exceptions.ReadTimeout))
             if transient and not deep and id(w) not in retried:
                 retried.add(id(w))
@@ -1884,6 +1943,8 @@ def run(tr, interactive=True, priorities=None, area=None, deep=None):
                 continue
             print(f"  {name} ({sysname}): {w['result']}")
             continue
+        if not deep:
+            _tried(st, name, done=True)
         w["where"] = where_summary(posts, geo_cfg) or w.get("where")
         first_scan = not isinstance(to_date(w.get("checked")), dt.date)
         # Size is only known when the site says so, or when it hands over its whole job list. Keyword-search sites
@@ -1965,6 +2026,7 @@ def run(tr, interactive=True, priorities=None, area=None, deep=None):
         print(f"  {name} ({sysname}): {len(posts)} postings scanned, {new} possible match{'es' if new != 1 else ''}"
               f"{comp['note']}  [{time.time() - t0:.0f}s]")
 
+    CO_DEADLINE = None  # the per-company time limit is over: description checks and link checks have their own timeouts
     # pass 2: read the descriptions of the possible matches only, then check experience / degree / required skills
     show_filtered = str(s.get("watch_show_filtered") or "Yes").strip().lower().startswith("y")
     filtered = []

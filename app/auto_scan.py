@@ -162,15 +162,17 @@ def describe(m: dict) -> str:
 
 
 def ok_to_scan(m: dict) -> tuple:
-    """(True, '') to scan now, or (False, why). Runs when plugged in, when someone used the Mac in the last 10 min,
-    or on battery with the lid open and 30% or more. Waits with the lid closed on battery: macOS forces sleep then,
-    and a scan started in one of its brief background wakes would freeze halfway."""
-    if m["ac"] or (m["idle"] is not None and m["idle"] < 600):
+    """(True, '') to scan now, or (False, why). Runs with the lid open (plugged in, or on battery with 30% or more),
+    or when someone used the Mac in the last 10 minutes (e.g. lid closed with a monitor and keyboard). Waits with
+    the lid closed otherwise: macOS sleeps through the scan then, even plugged in (Dec 1: asleep 229 of 355 min)."""
+    if m["idle"] is not None and m["idle"] < 600:
         return True, ""
     if m["ac"] is None and m["idle"] is None:
         return True, ""  # can't tell: don't block the scan
     if m["lid_closed"]:
-        return False, "the lid is closed on battery"
+        return False, "the lid is closed (the Mac sleeps through a scan then, even plugged in)"
+    if m["ac"]:
+        return True, ""
     if m["batt"] is not None and m["batt"] < 30:
         return False, "the battery is below 30%"
     return True, ""
@@ -229,6 +231,7 @@ def main():
         return
     if st.get("last_done") == today and not now:
         return  # today's scan is done
+    resume = st.get("partial") == today and not now  # finish the companies an earlier run today couldn't read
     if lock_held():
         return  # a scan is still running
     if excel_open():
@@ -255,7 +258,7 @@ def main():
 
     LOCK.write_text(str(os.getpid()))
     t0 = time.time()
-    log("Scan started" + (" (run now)" if now else "") + f" ({describe(m)}).")
+    log(("Finishing today's scan" if resume else "Scan started") + (" (run now)" if now else "") + f" ({describe(m)}).")
     buf = LiveLog(LOG)
     try:
         def no_questions(*a, **k):
@@ -267,7 +270,7 @@ def main():
             import linkcheck
             import watcher
             tr = common.Tracker()
-            shown = watcher.run(tr)
+            shown = watcher.run(tr, resume=resume)
             try:  # weekly: every saved job; other days: the top of your apply order
                 top = int(common.num(tr.s.get("linkcheck_top"), 15))
                 if linkcheck.due():
@@ -277,20 +280,31 @@ def main():
             except Exception as e:
                 print(f"  (Skipped the open-posting check: {type(e).__name__})")
             tr.save()
+            left = watcher.unfinished_today(tr)
         found = [r for r in shown if not r.get("filtered")]
         best = [r for r in found if r.get("loc_tier") in (1, 2)]
         mins = (time.time() - t0) / 60
         buf.close()
+        more = (f" {len(left)} compan{'ies' if len(left) != 1 else 'y'} couldn't be read ({', '.join(left[:6])}"
+                f"{'...' if len(left) > 6 else ''}); trying {'them' if len(left) != 1 else 'it'} again at :30."
+                if left else "")
         log(f"Scan finished in {mins:.0f} min: {len(found)} new match(es), {len(best)} in Tier 1-2, "
-            f"{len(shown) - len(found)} greyed." + sleep_report(t0, time.time()))
-        st.update({"last_done": today, "last_found": len(found), "last_minutes": round(mins, 1)})
+            f"{len(shown) - len(found)} greyed." + sleep_report(t0, time.time()) + more)
+        if left:  # not done for the day: the next hourly run reads just those
+            st.update({"partial": today, "last_found": len(found), "last_minutes": round(mins, 1)})
+        else:
+            st.update({"last_done": today, "last_found": len(found), "last_minutes": round(mins, 1)})
+            st.pop("partial", None)
         save(st)
         if found:
             top = ", ".join(f"{r['company']}" for r in (best or found)[:3])
             notify(f"{len(found)} new match(es), {len(best)} in Tier 1-2: {top}... See New Matches.",
                    "Job Tracker: new jobs")
-        else:
+        elif not left:
             notify("Daily scan done: no new matching jobs today.")
+        if left:
+            notify(f"{len(left)} compan{'ies' if len(left) != 1 else 'y'} couldn't be read; "
+                   f"{'they are' if len(left) != 1 else 'it is'} tried again at :30.", "Job Tracker: scan not finished")
     except Exception:
         buf.close()
         log("The scan stopped with an error:\n" + traceback.format_exc())
