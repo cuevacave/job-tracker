@@ -438,7 +438,7 @@ def interesting_item(d: dict, live: dict | None) -> dict:
 
 
 RESUMES_URL = "http://127.0.0.1:8790/"
-RESUMES_CMD = common.ROOT.parent / "Resume Builder" / "My Resumes.command"
+RESUMES_CMD = common.ROOT.parent / "Resume Builder" / "Resume Builder.command"
 _resumes_started = [0.0]
 
 
@@ -452,22 +452,22 @@ def _port_open(port: int) -> bool:
 
 
 def open_resumes() -> dict:
-    """The My Resumes link: open the Resume Builder's page if it's running; otherwise start it, the same as
-    double-clicking My Resumes.command (it opens its own tab when it's ready)."""
+    """The Resume Builder link: open the Resume Builder's page if it's running; otherwise start it, the same as
+    double-clicking Resume Builder.command (it opens its own tab when it's ready)."""
     if _port_open(8790):
         return {"state": "running", "url": RESUMES_URL}
     if not RESUMES_CMD.exists():
-        return {"state": "missing", "message": f"Couldn't find My Resumes.command in {RESUMES_CMD.parent}. "
+        return {"state": "missing", "message": f"Couldn't find Resume Builder.command in {RESUMES_CMD.parent}. "
                                                 "Start the Resume Builder from its own folder."}
     if time.time() - _resumes_started[0] > 30:  # a second click while it's starting doesn't start a second copy
         import subprocess
         try:
             subprocess.Popen(["open", str(RESUMES_CMD)])
         except OSError as e:
-            return {"state": "missing", "message": f"Couldn't start My Resumes ({e}). Double-click "
-                                                    "My Resumes.command in the Resume Builder folder."}
+            return {"state": "missing", "message": f"Couldn't start the Resume Builder ({e}). Double-click "
+                                                    "Resume Builder.command in the Resume Builder folder."}
         _resumes_started[0] = time.time()
-    return {"state": "starting", "message": "Starting My Resumes... its page opens in its own tab in a few seconds."}
+    return {"state": "starting", "message": "Starting the Resume Builder... its page opens in its own tab in a few seconds."}
 
 
 def status() -> dict:
@@ -582,7 +582,7 @@ button.act:hover{border-color:var(--acc)}main{max-width:980px;margin:0 auto;padd
 </style></head><body>
 <header><h1>My Job Board</h1>
 <div class="tabs"><button data-t="review" class="on">To review</button><button data-t="greyed">Greyed</button><button data-t="skipped">Skipped</button><button data-t="interesting">Interesting</button><button data-t="settings">Settings</button></div>
-<div class="sp"></div><a class="ext" id="resumes" href="http://127.0.0.1:8790/" target="_blank" rel="noopener" title="The Resume Builder's review page (started for you if it isn't running)">My Resumes ↗</a><span class="pend" id="pend"></span><button class="act" id="save">Save to workbook</button><button class="act" id="quit">Done: save and close</button></header>
+<div class="sp"></div><a class="ext" id="resumes" href="http://127.0.0.1:8790/" target="_blank" rel="noopener" title="Open the Resume Builder (started for you if it isn't running)">Resume Builder ↗</a><span class="pend" id="pend"></span><button class="act" id="save">Save to workbook</button><button class="act" id="quit">Done: save and close</button></header>
 <div id="cover"><div><b id="covt">Saving to the workbook...</b><p id="covp"></p></div></div>
 <main><div class="msg" id="msg"></div><div id="filters"></div><div id="nudge"></div><div id="list"></div><div class="nav" id="nav"></div>
 <p class="help">Keys: <b>A</b> add · <b>S</b> skip (then a number for the reason, <b>O</b> to type your own, Enter for none) · <b>I</b> interesting, for a side project (reasons the same way) · <b>L</b> later · <b>J/K</b> next/previous job · <b>E</b> description · <b>N/P</b> next/previous 5 · <b>F</b> show/hide the view options<br>Your decisions are recorded as you go and written to the workbook when you press <b>Save</b> or <b>Done</b> (or close the Terminal window).</p></main>
