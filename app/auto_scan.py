@@ -214,12 +214,14 @@ def sleep_report(t0: float, t1: float) -> str:
 
 def main():
     flag = Path.home() / "Library" / "Application Support" / "JobTracker" / "run-now"  # set by Auto Scan.command
-    now = "--now" in sys.argv or flag.exists()
-    if flag.exists():
-        try:
+    fresh = False
+    if flag.exists():  # "run now" from Auto Scan.command; a press older than 15 min (made while a scan was already
+        try:           # running, so launchd couldn't start another) is stale and must not start a surprise scan later
+            fresh = time.time() - flag.stat().st_mtime < 900 and not lock_held()
             flag.unlink()
         except OSError:
             pass
+    now = "--now" in sys.argv or fresh
     today = dt.date.today().isoformat()
     try:
         st = load()
