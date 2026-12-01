@@ -750,8 +750,8 @@ class Tracker:
     def import_resume_log(self, verbose=True) -> int:
         """Read ../Resume Builder/resume_log.csv (if it's there) and, matching by Job ID: fill Resume Version, and move
         a job to Applied only when its Submitted column has a date (a resume being made is not an application).
-        An Expired date (you pressed "Job Expired" in My Resumes) marks a job you haven't applied to Expired, once per
-        date: reopen it here and it stays open; clearing the date in My Resumes changes nothing here.
+        An Expired date marks a job you haven't applied to Expired, a Dismissed date marks it Skipped (with its Dismiss
+        Reason), each date once: reopen the job here and it stays open; clearing the date there changes nothing here.
         The newest row per Job ID wins. This file is never written by the tracker."""
         import csv
         if not RESUME_LOG.exists():
@@ -785,29 +785,38 @@ class Tracker:
                 pass
         n = 0
         st = load_state()
-        handled = st.setdefault("rb_expired", {})  # Job ID -> the Expired date already acted on (each date once)
         st_changed = False
         for jid, (_, r) in latest.items():
             j = by_id.get(jid)
             if j is None:
                 continue
-            gone = d(r.get("expired"))  # "Job Expired" pressed in My Resumes (older logs have no such column)
-            if gone and handled.get(jid) != gone.isoformat():
-                handled[jid] = gone.isoformat()  # seen once: if you reopen the job later, it stays open
+            # "Job Expired" or "Dismiss" in the Resume Builder (older logs have no such columns): each date acted on
+            # once, remembered in state, so a job you reopen here stays open; a cleared date changes nothing
+            for col, memo, status, word in (("expired", "rb_expired", "Expired", "Expired"),
+                                            ("dismissed", "rb_dismissed", "Skipped", "Skipped")):
+                when = d(r.get(col))
+                done = st.setdefault(memo, {})
+                if not when or done.get(jid) == when.isoformat():
+                    continue
+                done[jid] = when.isoformat()
                 st_changed = True
-                if not d(r.get("submitted")) and j.get("applied") != "Yes" and j.get("status") not in CLOSED \
-                        and j.get("status") != "Applied":
-                    j["status"], j["last_update"], j["next_action"] = "Expired", today(), None
-                    j["notes"] = (str(j.get("notes") or "") +
-                                  f" [Expired {gone:%m/%d/%y}: posting closed, marked in My Resumes]").strip()
-                    n += 1
-                    if verbose:
-                        print(f"  Expired (marked in My Resumes): {str(j.get('company'))[:20]} - "
-                              f"{str(j.get('title'))[:45]}")
-                    if "Activity Log" in self.wb.sheetnames:
-                        add_log(self.wb, "Activity Log", [today(), "Resume Builder", "", "", "Expired", j.get("id"),
-                                                          j.get("company"),
-                                                          f"Posting closed before applying (marked {gone:%m/%d/%y})"])
+                if d(r.get("submitted")) or j.get("applied") == "Yes" or j.get("status") in CLOSED \
+                        or j.get("status") == "Applied":
+                    continue
+                why = "posting closed" if col == "expired" else \
+                    (str(r.get("dismiss reason") or "").strip() or "not applying")
+                j["status"], j["last_update"], j["next_action"] = status, today(), None
+                j["notes"] = (str(j.get("notes") or "") +
+                              f" [{word} {when:%m/%d/%y}: {why}, marked in the Resume Builder]").strip()
+                n += 1
+                if verbose:
+                    print(f"  {word} (marked in the Resume Builder): {str(j.get('company'))[:20]} - "
+                          f"{str(j.get('title'))[:45]}")
+                if "Activity Log" in self.wb.sheetnames:
+                    add_log(self.wb, "Activity Log", [today(), "Resume Builder", "", "", status, j.get("id"),
+                                                      j.get("company"),
+                                                      ("Posting closed before applying" if col == "expired" else
+                                                       f"Not applying: {why}") + f" (marked {when:%m/%d/%y})"])
             ver = str(r.get("resume version") or "").strip()
             if ver and j.get("resume") != ver:
                 j["resume"] = ver
