@@ -17,6 +17,15 @@ from __future__ import annotations
 import datetime as dt
 import re
 
+STAR = "\u2605"  # ★ in a job's Notes = starred: top of To Apply / jobs.csv, fit shown as 10
+
+
+def starred(j: dict) -> bool:
+    """A ★ anywhere in Notes, or Notes starting with * (easier to type in Excel; saved as ★)."""
+    n = str(j.get("notes") or "")
+    return STAR in n or n.lstrip().startswith("*")
+
+
 GROUPS = ("Referral", "Top", "Other")
 TIER1_BONUS = 2.0  # inside Tier 1-2, a Tier 1 job sorts as if its fit were this much higher
 
@@ -121,12 +130,12 @@ class ApplyRules:
                 effective_age(posted, deadline), -fv)
 
     def job_key(self, j: dict):
-        """For a tracker job (To Apply / jobs.csv)."""
-        return self.key(j.get("company"), j.get("link"), j.get("loc_tier"), j.get("years_req"), j.get("fit_score"),
+        """For a tracker job (To Apply / jobs.csv). Starred jobs (a ★ in Notes) come first of all."""
+        return (0 if starred(j) else 1,) + self.key(j.get("company"), j.get("link"), j.get("loc_tier"), j.get("years_req"), j.get("fit_score"),
                         j.get("posted") or j.get("date_added"), j.get("deadline"))
 
     def row_key(self, r: dict):
         """For a New Matches row."""
-        return self.key(r.get("company"), r.get("link"), r.get("loc_tier"),
+        return (1,) + self.key(r.get("company"), r.get("link"), r.get("loc_tier"),
                         r.get("years") if r.get("years") not in (None, "") else r.get("requirements"),
                         r.get("fit"), r.get("posted") or r.get("found"))

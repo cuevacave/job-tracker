@@ -164,7 +164,11 @@ def describe(m: dict) -> str:
 def ok_to_scan(m: dict) -> tuple:
     """(True, '') to scan now, or (False, why). Runs with the lid open (plugged in, or on battery with 30% or more),
     or when someone used the Mac in the last 10 minutes (e.g. lid closed with a monitor and keyboard). Waits with
-    the lid closed otherwise: macOS sleeps through the scan then, even plugged in (Dec 1: asleep 229 of 355 min)."""
+    the lid closed otherwise: macOS sleeps through the scan then, even plugged in (Dec 1: asleep 229 of 355 min).
+    Lid closed with no screen on always waits: the Mac's own scheduled wake counts as "keyboard/mouse used" a few
+    minutes earlier, which let a lid-closed scan through on Dec 2 (asleep 285 of 325 min)."""
+    if m["lid_closed"] and m["full_wake"] is not True:
+        return False, "the lid is closed (the Mac sleeps through a scan then, even plugged in)"
     if m["idle"] is not None and m["idle"] < 600:
         return True, ""
     if m["ac"] is None and m["idle"] is None:

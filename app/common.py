@@ -847,6 +847,7 @@ class Tracker:
         self.import_resume_log()
         for j in self.jobs:
             normalize(j, self)
+            star_fit(j, self.s)
             self.locate(j)
             if not j.get("track") and j.get("title"):
                 j["track"] = scoring.track_of(j["title"], self.s)
@@ -994,6 +995,45 @@ def normalize(j: dict, tr: Tracker):
         if not j.get("resume") and not j.get("next_action"):
             j["next_action"] = "Add resume version"
     j["status"], j["applied"] = st, ap
+
+
+STAR_NOTE = "\u2605 Starred by you (fit set to 10). "
+
+
+def is_starred(j: dict) -> bool:
+    import apply
+    return apply.starred(j)
+
+
+def set_star(j: dict, on: bool = True):
+    """Star (or unstar) a job: a ★ at the start of its Notes. Tracker.save() then shows its fit as 10, and the
+    apply order (To Apply tab, jobs.csv Apply Rank) puts it first."""
+    import apply
+    n = str(j.get("notes") or "").strip()
+    if on and not is_starred(j):
+        j["notes"] = f"{apply.STAR} {n}".strip()
+    elif on and n.startswith("*"):
+        j["notes"] = re.sub(r"^\*+\s*", apply.STAR + " ", n).strip()  # typed * in Excel -> ★
+    elif not on:
+        j["notes"] = re.sub(r"\s*\u2605\s*", " ", re.sub(r"^\*+", "", n)).strip() or None
+
+
+def star_fit(j: dict, s: dict):
+    """A starred job shows fit 10/10. Take the star off (delete the ★ in Notes) and the real fit comes back."""
+    notes = str(j.get("fit_notes") or "")
+    if is_starred(j):
+        set_star(j)  # a * typed in Excel becomes ★
+        if j.get("fit_score") != 10 or not notes.startswith(STAR_NOTE):
+            j["fit_score"] = 10
+            if not notes.startswith(STAR_NOTE):
+                j["fit_notes"] = STAR_NOTE + notes
+    elif notes.startswith(STAR_NOTE):
+        import scoring
+        j["fit_notes"] = notes[len(STAR_NOTE):] or None
+        try:
+            j["fit_score"], j["fit_notes"] = scoring.fit(j, s, None)
+        except Exception:
+            j["fit_score"] = None
 
 
 def tab_for(j) -> str:

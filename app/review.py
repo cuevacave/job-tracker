@@ -295,6 +295,7 @@ def decide(body: dict) -> dict:
     keys = body.get("keys") or []
     add = set(body.get("add") or keys)
     action, reason = body.get("action"), str(body.get("reason") or "")
+    star = bool(body.get("star"))
     _, _, rows = view()
     by = {r.get("key"): r for r in rows}
     with LOCK:
@@ -323,7 +324,7 @@ def decide(body: dict) -> dict:
             LATER.discard(k)
             log_decision(a, why, r)
             p["decisions"] = [d for d in p["decisions"] if d["key"] != k]
-            p["decisions"].append({"key": k, "action": a, "reason": why,
+            p["decisions"].append({"key": k, "action": a, "reason": why, "star": star and a == "Add",
                                    "row": {kk: _plain(v) for kk, v in r.items()}})
         save_pending(p)
     return status()
@@ -353,7 +354,7 @@ def apply_now() -> dict:
         def no_questions(*a, **k):
             raise EOFError  # nobody is at the Terminal to answer
         builtins.input = no_questions
-        added = 0
+        added = starred = 0
         try:
             with redirect_stdout(buf):
                 tr = common.Tracker()
@@ -395,12 +396,21 @@ def apply_now() -> dict:
                     sheets.add_interesting(tr.wb, keep)
                 if any(d["action"] == "Add" for d in p["decisions"]):
                     added = watcher.add_marked(tr)
+                for d in p["decisions"]:  # "Add + star": star the job now that it's on To Apply
+                    if d["action"] == "Add" and d.get("star"):
+                        link = str((by.get(d["key"]) or d["row"]).get("link") or "")
+                        j = tr.find_by_link(link) if link else None
+                        if j is not None:
+                            common.set_star(j)
+                            starred += 1
                 tr.save()
             save_pending({"decisions": [], "settings": {}})
             _VIEW["mtime"] = None
             out = buf.getvalue()
             unread = len(re.findall(r"couldn't read", out))
             msg = "Saved to the workbook." + (f" Added {added} job(s) to To Apply." if added else "")
+            if starred:
+                msg += f" Starred {starred} (fit 10, top of To Apply)."
             if keep:
                 msg += f" {len(keep)} job(s) put on the Interesting tab."
             if unread:
@@ -409,6 +419,92 @@ def apply_now() -> dict:
         except Exception as e:
             return {**status(), "message": f"Couldn't save ({type(e).__name__}: {e}). Your decisions are kept; "
                                            f"try Save again.", "log": buf.getvalue()[-3000:]}
+
+
+class _NoAI:  # adding from the board never waits on an AI
+    enabled, reason, model = False, "not used here", ""
+
+    def __getattr__(self, name):
+        return lambda *a, **k: None
+
+
+def scan_running() -> bool:
+    """A Check Jobs / auto scan has the tracker open and will save over anything written now."""
+    import os
+    try:
+        os.kill(int((APP / "auto_scan.lock").read_text().strip()), 0)
+        return True
+    except (OSError, ValueError):
+        return False
+
+
+def add_job_now(body: dict) -> dict:
+    """The board's "+ Add a job" box: a job the scans didn't find (LinkedIn, Handshake, a friend's link...). Reads the
+    link, or the posting text pasted in the box for sites that need you signed in. Can star it too."""
+    url = str(body.get("url") or "").strip()
+    text = str(body.get("text") or "").strip()
+    star = bool(body.get("star"))
+    hint = {k: str(body.get(k) or "").strip() or None for k in ("company", "title")}
+    if not re.match(r"https?://\S+$", url):
+        return {"ok": False, "message": "Paste the job's link (it starts with https://)."}
+    if text and len(text) < 200:
+        return {"ok": False, "message": "The pasted posting looks too short. On the posting page press Cmd+A, "
+                                        "Cmd+C, then paste it all here (menus and all are fine)."}
+    with LOCK:
+        if excel_open():
+            return {"ok": False, "message": "The tracker is open in Excel. Save and close it there (Cmd+S, Cmd+W), "
+                                            "then press Add again."}
+        if scan_running():
+            return {"ok": False, "message": "A job scan is running and would overwrite this. Try again when it's "
+                                            "done (you'll get a notification)."}
+        import add_job
+        buf = io.StringIO()
+
+        def no_questions(*a, **k):
+            raise EOFError
+        builtins.input = no_questions
+        try:
+            with redirect_stdout(buf):
+                tr = common.Tracker()
+                d = add_job.extract_from_text(text, url, None) if text else None
+                if d is not None and len(d.get("description") or "") < 200:
+                    d = None
+                if d is not None and not d.get("title") and not hint["title"]:
+                    return {"ok": False, "need": "title", "message": "Couldn't tell the job title from the pasted "
+                                                                     "text. Type it in the Job title box and press Add."}
+                if d is not None and not hint["company"] and re.sub(r"[^a-z]", "", str(d.get("company") or "").lower()) \
+                        in ("", "linkedin", "handshake", "joinhandshake", "indeed", "glassdoor", "ziprecruiter"):
+                    return {"ok": False, "need": "company", "message": "Couldn't tell the company from the pasted "
+                                                                       "text. Type it in the Company box and press Add."}
+                h = {k: v for k, v in hint.items() if v} or None
+                res = add_job.add_one(tr, _NoAI(), url, hint=h, quick=True, posting=d, star=star)
+                if res == "unread":
+                    return {"ok": False, "need": "text", "message": "Couldn't read that page (LinkedIn, Handshake "
+                            "and some others need you signed in). Open the posting, press Cmd+A then Cmd+C, paste "
+                            "it in the Posting text box and press Add again."}
+                j = tr.find_by_link(url)
+                if j is None and res == "exists":
+                    j = tr.find_duplicate({"link": url, "title": (d or {}).get("title") or hint["title"],
+                                           "company": (d or {}).get("company") or hint["company"],
+                                           "description": (d or {}).get("description")})
+                    if j is not None and star:
+                        common.set_star(j)
+                if res == "added" and j is not None and (hint["title"] or hint["company"]):
+                    import scoring  # what you typed wins over what was read from the page
+                    if hint["title"] and hint["title"] != j.get("title"):
+                        j["title"], j["track"], j["role_type"] = hint["title"], None, None
+                        j["fit_score"], j["fit_notes"] = scoring.fit(j, tr.s, None)
+                    if hint["company"]:
+                        j["company"], j["co_priority"] = hint["company"], None
+                tr.save()
+        except Exception as e:
+            return {"ok": False, "message": f"Couldn't add it ({type(e).__name__}: {e}).", "log": buf.getvalue()[-2000:]}
+        what = f"#{j['id']} {j.get('title') or '(no title)'} @ {j.get('company') or '?'}" if j else "the job"
+        st = " Starred: fit 10, top of To Apply and the Resume Builder's list." if j and common.is_starred(j) else ""
+        if res == "exists":
+            return {"ok": True, "message": f"Already on your list: {what}.{st}"}
+        return {"ok": True, "message": f"Added {what} to To Apply.{st} Check the company and title on the To Apply "
+                                       f"tab if the page was unusual."}
 
 
 def _safe(s: str, n=60) -> str:
@@ -526,6 +622,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(save_settings(body))
             if self.path == "/api/apply":
                 return self._send(apply_now())
+            if self.path == "/api/add-job":
+                return self._send(add_job_now(body))
             if self.path == "/api/open-resumes":
                 return self._send(open_resumes())
             if self.path == "/api/quit":
@@ -545,11 +643,12 @@ PAGE_HTML = r"""<!doctype html><html lang="en"><head><meta charset="utf-8">
 :root{--bg:#f6f7f9;--card:#fff;--fg:#1f2328;--mut:#5b6472;--line:#dfe3e8;--acc:#0b63ce;--ok:#1a7f37;--no:#b42318;--warn:#b54708;--warnbg:#fff4e5;--chip:#eef1f5}
 @media (prefers-color-scheme:dark){:root{--bg:#0f1115;--card:#171a20;--fg:#e6e9ee;--mut:#9aa3af;--line:#2a2f38;--acc:#4c9aff;--ok:#3fb950;--no:#f85149;--warn:#f0a35e;--warnbg:#2b2113;--chip:#232833}}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+header button.lnk{background:none;border:0;padding:0;font:inherit;font-size:14px;color:var(--acc);cursor:pointer;white-space:nowrap}header button.lnk:hover{text-decoration:underline}
 header a.ext{font-size:14px;color:var(--acc);text-decoration:none;white-space:nowrap}header a.ext:hover{text-decoration:underline}
-header{position:sticky;top:0;z-index:5;background:var(--card);border-bottom:1px solid var(--line);padding:10px 20px;display:flex;gap:16px;align-items:center;flex-wrap:wrap}
+header{position:sticky;top:0;z-index:5;background:var(--card);border-bottom:1px solid var(--line);padding:10px 20px;display:flex;gap:12px;align-items:center;flex-wrap:wrap}
 h1{font-size:17px;margin:0 8px 0 0}.tabs button{border:0;background:none;color:var(--mut);font:inherit;padding:6px 10px;border-radius:6px;cursor:pointer}
 .tabs button.on{background:var(--chip);color:var(--fg);font-weight:600}.sp{flex:1}
-.pend{font-size:13px;color:var(--mut)}.pend b{color:var(--fg)}button.act{border:1px solid var(--line);background:var(--card);color:var(--fg);border-radius:6px;padding:6px 12px;font:inherit;cursor:pointer}
+.pend{font-size:13px;color:var(--mut)}.pend b{color:var(--fg)}button.act{border:1px solid var(--line);background:var(--card);color:var(--fg);border-radius:6px;padding:5px 10px;font:inherit;font-size:14px;cursor:pointer}
 button.act:hover{border-color:var(--acc)}main{max-width:980px;margin:0 auto;padding:16px 20px 80px}
 .msg{margin:0 0 12px;padding:10px 14px;border-radius:8px;background:var(--chip);font-size:14px;display:none}
 .card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 16px;margin:0 0 14px;outline:none}
@@ -577,15 +676,24 @@ button.act:hover{border-color:var(--acc)}main{max-width:980px;margin:0 auto;padd
 #fq{font:inherit;font-size:13px;padding:3px 9px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--fg);width:220px}
 .nudge{margin:0 0 12px;padding:10px 14px;border-radius:8px;background:var(--warnbg);color:var(--warn);font-size:14px}.nudge button{margin-left:8px}
 .g.new{background:#e5f4e4;color:#1e7b34;font-weight:600}
-.btns .int{border-color:#7a5af8;color:#7a5af8}
+.btns .int{border-color:#7a5af8;color:#7a5af8}.btns .star{border-color:#b7791f;color:#b7791f}
+.addbox label{display:block;font-weight:600;margin:10px 0 4px;font-size:14px}.addbox label span,.addbox .hint{font-weight:400;color:var(--mut);font-size:13px}
+.addbox input[type=text],.addbox textarea{width:100%;font:inherit;font-size:14px;padding:7px 9px;border:1px solid var(--line);border-radius:7px;background:var(--card);color:var(--fg)}
+.addbox .two{display:flex;gap:12px}.addbox .two>div{flex:1}.addbox label.chk{font-weight:400}#a_msg{font-size:14px;color:var(--mut)}#a_msg.bad{color:var(--no)}#a_msg.good{color:var(--ok)}
 .reasons input{font:inherit;font-size:13px;padding:3px 8px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--fg);display:none}.reasons.other input{display:inline-block}
 </style></head><body>
 <header><h1>My Job Board</h1>
 <div class="tabs"><button data-t="review" class="on">To review</button><button data-t="greyed">Greyed</button><button data-t="skipped">Skipped</button><button data-t="interesting">Interesting</button><button data-t="settings">Settings</button></div>
-<div class="sp"></div><a class="ext" id="resumes" href="http://127.0.0.1:8790/" target="_blank" rel="noopener" title="Open the Resume Builder (started for you if it isn't running)">Resume Builder ↗</a><span class="pend" id="pend"></span><button class="act" id="save">Save to workbook</button><button class="act" id="quit">Done: save and close</button></header>
+<div class="sp"></div><button class="lnk" id="addjob" title="Add a job the scans didn't find (LinkedIn, Handshake, a friend's link)">+ Add a job</button><a class="ext" id="resumes" href="http://127.0.0.1:8790/" target="_blank" rel="noopener" title="Open the Resume Builder (started for you if it isn't running)">Resume Builder ↗</a><span class="pend" id="pend"></span><button class="act" id="save">Save to workbook</button><button class="act" id="quit">Done: save and close</button></header>
 <div id="cover"><div><b id="covt">Saving to the workbook...</b><p id="covp"></p></div></div>
-<main><div class="msg" id="msg"></div><div id="filters"></div><div id="nudge"></div><div id="list"></div><div class="nav" id="nav"></div>
-<p class="help">Keys: <b>A</b> add · <b>S</b> skip (then a number for the reason, <b>O</b> to type your own, Enter for none) · <b>I</b> interesting, for a side project (reasons the same way) · <b>L</b> later · <b>J/K</b> next/previous job · <b>E</b> description · <b>N/P</b> next/previous 5 · <b>F</b> show/hide the view options<br>Your decisions are recorded as you go and written to the workbook when you press <b>Save</b> or <b>Done</b> (or close the Terminal window).</p></main>
+<main><div class="card addbox" id="addbox" hidden><b>Add a job the scans didn't find</b> <span class="hint">(LinkedIn, Handshake, a friend's link, any company)</span>
+<label>Link</label><input type="text" id="a_url" placeholder="https://...">
+<label>Posting text <span>only if the page needs you signed in (LinkedIn, Handshake): open the posting, press Cmd+A then Cmd+C, and paste it here</span></label><textarea id="a_text" rows="4"></textarea>
+<div class="two"><div><label>Job title <span>(optional; fills in or corrects what's read)</span></label><input type="text" id="a_title"></div><div><label>Company <span>(optional)</span></label><input type="text" id="a_co"></div></div>
+<label class="chk"><input type="checkbox" id="a_star"> &#9733; Star it: fit shown as 10/10 and it goes to the top of To Apply and the Resume Builder's list</label>
+<div class="btns"><button class="add" id="a_go">Add to To Apply</button><button id="a_close">Close</button><span id="a_msg"></span></div></div>
+<div class="msg" id="msg"></div><div id="filters"></div><div id="nudge"></div><div id="list"></div><div class="nav" id="nav"></div>
+<p class="help">Keys: <b>A</b> add · <b>*</b> add and star (top of your apply list) · <b>S</b> skip (then a number for the reason, <b>O</b> to type your own, Enter for none) · <b>I</b> interesting, for a side project (reasons the same way) · <b>L</b> later · <b>J/K</b> next/previous job · <b>E</b> description · <b>N/P</b> next/previous 5 · <b>F</b> show/hide the view options<br>Your decisions are recorded as you go and written to the workbook when you press <b>Save</b> or <b>Done</b> (or close the Terminal window).</p></main>
 <script>
 let tab="review",page=0,data=null,focus=0,reasons=[],ints=[];
 const $=s=>document.querySelector(s),esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
@@ -624,7 +732,7 @@ function refilter(){page=0;focus=0;load()}
 function rbox(kind,list){return `<span class="reasons" data-kind="${kind}">${list.map((r,j)=>`<button data-r="${esc(r)}">${j+1} ${esc(r)}</button>`).join("")}<button data-o="1">O other...</button><input placeholder="type a reason, Enter"><button data-r="">no reason</button></span>`}
 function render(){const L=$("#list");if(!data.cards.length){L.innerHTML=`<p class="help">${tab==="review"?(data.total===0&&filtered()?"Nothing left to review with these filters. New jobs arrive with the next scan.":"Nothing left to review."):"Nothing here."}</p>`;$("#nav").innerHTML="";return}
 L.innerHTML=data.cards.map((c,i)=>{const multi=c.rows.length>1;const locs=c.rows.map((r,j)=>multi?`<label><input type="checkbox" data-k="${esc(r.key)}" ${j===0?"checked":""}> ${esc(r.location)} · Tier ${esc(r.tier??"?")}${r.pay&&r.pay!==c.pay?" · "+esc(r.pay):""} · <a href="${esc(r.link)}" target="_blank">open</a></label>`:`${esc(r.location)} · Tier ${esc(r.tier??"?")} · <a href="${esc(r.link)}" target="_blank">open posting</a>`).join("");
-const act=(tab==="skipped"||tab==="interesting")?`<button class="add" data-a="restore">Bring back</button>`:`<button class="add" data-a="add">Add<kbd>A</kbd></button><button class="skip" data-a="skip">Skip<kbd>S</kbd></button><button class="int" data-a="interesting">Interesting<kbd>I</kbd></button><button data-a="later">Later<kbd>L</kbd></button>${rbox("skip",reasons)}${rbox("interesting",ints)}`;
+const act=(tab==="skipped"||tab==="interesting")?`<button class="add" data-a="restore">Bring back</button>`:`<button class="add" data-a="add">Add<kbd>A</kbd></button><button class="star" data-a="star" title="Add it and star it: fit 10/10, top of To Apply and the Resume Builder's list">&#9733; Add + star<kbd>*</kbd></button><button class="skip" data-a="skip">Skip<kbd>S</kbd></button><button class="int" data-a="interesting">Interesting<kbd>I</kbd></button><button data-a="later">Later<kbd>L</kbd></button>${rbox("skip",reasons)}${rbox("interesting",ints)}`;
 return `<div class="card" tabindex="0" data-i="${i}"><div class="top"><span class="co">${esc(c.company)}</span><span class="g ${esc(c.group)}">${esc(c.group)}</span>${c.role?`<span class="g">${esc(c.role)}</span>`:""}${c.prio?`<span class="g">P${esc(c.prio)}</span>`:""}${c.found&&c.found===data.latest&&tab==="review"?`<span class="g new">New</span>`:""}</div>
 <div class="ti">${esc(c.title)}</div><div class="facts"><span>Years <b>${c.years??"not stated"}</b></span><span>Fit <b>${c.fit??"?"}</b>/10</span><span>Pay <b>${esc(c.pay||"not listed")}</b></span><span>Posted <b>${c.posted?esc(c.posted)+" ("+c.ago+"d ago)":"?"}</b></span><span>Found <b>${c.found?esc(c.found):"?"}</b></span>${multi?`<span><b>${c.rows.length}</b> locations</span>`:""}</div>
 ${c.watch.length||c.flags.length?`<div class="watch">${c.flags.map(w=>`<span class="w f">${esc(w)}</span>`).join("")}${c.watch.map(w=>`<span class="w">${esc(w)}</span>`).join("")}</div>`:""}
@@ -639,7 +747,7 @@ function setFocus(i,scroll=true){focus=Math.max(0,i);document.querySelectorAll("
 function keysOf(i,picked){const el=document.querySelector(`.card[data-i="${i}"]`),c=data.cards[i];if(picked&&c.rows.length>1)return[...el.querySelectorAll("input:checked")].map(x=>x.dataset.k);return c.rows.map(r=>r.key)}
 async function act(i,a){const el=document.querySelector(`.card[data-i="${i}"]`);if(!el||el.classList.contains("done"))return;
 if(a==="skip"||a==="interesting"){el.querySelectorAll(".reasons").forEach(r=>r.classList.toggle("on",r.dataset.kind===a));el.dataset.asking=a;return}
-const all=keysOf(i,false);let st;if(a==="add"){const pick=keysOf(i,true);if(!pick.length){msg("Tick at least one location to add.");return}st=await api("/api/decide",{action:"add",keys:all,add:pick})}
+const all=keysOf(i,false);let st;if(a==="add"||a==="star"){const pick=keysOf(i,true);if(!pick.length){msg("Tick at least one location to add.");return}st=await api("/api/decide",{action:"add",keys:all,add:pick,star:a==="star"})}
 else st=await api("/api/decide",{action:a,keys:all});done(el,st)}
 function other(i){const el=document.querySelector(`.card[data-i="${i}"]`);const box=el.querySelector(`.reasons[data-kind="${el.dataset.asking||"skip"}"]`);box.classList.add("other");box.querySelector("input").focus()}
 async function choose(i,kind,r){const el=document.querySelector(`.card[data-i="${i}"]`);delete el.dataset.asking;const st=await api("/api/decide",{action:kind,keys:keysOf(i,false),reason:r});done(el,st)}
@@ -657,10 +765,16 @@ $("#s_save").onclick=async()=>{const st=await api("/api/settings",{apply_referra
 document.querySelectorAll(".tabs button").forEach(b=>b.onclick=()=>{document.querySelectorAll(".tabs button").forEach(x=>x.classList.toggle("on",x===b));tab=b.dataset.t;page=0;focus=0;load()});
 $("#resumes").onclick=async e=>{e.preventDefault();const w=window.open("about:blank","_blank");const r=await api("/api/open-resumes",{});
 if(r.state==="running"){if(w)w.location.href=r.url;else window.open(r.url,"_blank")}else{if(w)w.close();msg(r.message)}};
+$("#addjob").onclick=()=>{const b=$("#addbox");b.hidden=!b.hidden;if(!b.hidden){window.scrollTo({top:0});$("#a_url").focus()}};
+$("#a_close").onclick=()=>{$("#addbox").hidden=true};
+$("#a_go").onclick=async()=>{const m=$("#a_msg"),go=$("#a_go");m.className="";m.textContent="Reading the posting...";go.disabled=true;
+try{const r=await api("/api/add-job",{url:$("#a_url").value.trim(),text:$("#a_text").value,title:$("#a_title").value,company:$("#a_co").value,star:$("#a_star").checked});
+m.className=r.ok?"good":"bad";m.textContent=r.message||r.error||"";if(r.need==="text")$("#a_text").focus();if(r.need==="title")$("#a_title").focus();if(r.need==="company")$("#a_co").focus();
+if(r.ok){["#a_url","#a_text","#a_title","#a_co"].forEach(s=>$(s).value="");$("#a_star").checked=false}}catch(e){m.className="bad";m.textContent="Couldn't reach My Job Board. Is its Terminal window still open?"}go.disabled=false};
 $("#save").onclick=async()=>{if(await save(false)){const t=$("#msg").textContent;await load();msg(t)}};$("#quit").onclick=()=>save(true);
 document.addEventListener("keydown",e=>{if(!data||!data.cards||tab==="settings"||e.metaKey||e.ctrlKey||e.target.matches("input,textarea"))return;const k=e.key.toLowerCase();const el=document.querySelector(`.card[data-i="${focus}"]`);
 if(el&&el.dataset.asking){const kind=el.dataset.asking,list=kind==="skip"?reasons:ints;if(/^[1-9]$/.test(k)&&list[+k-1]){choose(focus,kind,list[+k-1]);e.preventDefault()}else if(k==="o"){other(focus);e.preventDefault()}else if(k==="enter"){choose(focus,kind,"");e.preventDefault()}else if(k==="escape"){delete el.dataset.asking;el.querySelectorAll(".reasons").forEach(r=>r.classList.remove("on"))}return}
-if(k==="a")act(focus,"add");else if(k==="s")act(focus,"skip");else if(k==="i")act(focus,"interesting");else if(k==="l")act(focus,"later");else if(k==="j")setFocus(Math.min(focus+1,data.cards.length-1));else if(k==="k")setFocus(focus-1);
+if(k==="a")act(focus,"add");else if(k==="*")act(focus,"star");else if(k==="s")act(focus,"skip");else if(k==="i")act(focus,"interesting");else if(k==="l")act(focus,"later");else if(k==="j")setFocus(Math.min(focus+1,data.cards.length-1));else if(k==="k")setFocus(focus-1);
 else if(k==="f"&&$("#fbox")){const d=$("#fbox");d.open=!d.open}
 else if(k==="e"&&el){const d=el.querySelector("details:not(#fbox)");d.open=!d.open}else if(k==="n"&&$("#next")&&!$("#next").disabled){page++;focus=0;load()}else if(k==="p"&&page){page--;focus=0;load()}});
 setInterval(async()=>{const st=await api("/api/status");if(data)pend(st)},15000);

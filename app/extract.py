@@ -907,7 +907,33 @@ def extract(url: str, ai: AI | None = None) -> dict:
 JUNK_LINE = re.compile(r"^(skip to|sign in|log ?in|sign up|apply( now| for this job)?|save( job)?|share|jobs?|dashboard|"
                        r"profile|home|menu|search|view all|back to|join|careers?|positions?|add to cart|single position|"
                        r"matching skills|job description|job details|hybrid|remote|on-?site|full[- ]time|part[- ]time|"
-                       r"about (us|the job)|overview)\b", re.I)
+                       r"about (us|the job)|overview|show (more|less)|promoted|at a glance|meet the hiring team|"
+                       r"responses managed|my network|messaging|notifications|me|for business|events|posted|easy apply|"
+                       r"entry level|mid-senior|internship|full[- ]time job|over \d+|\d+ applicants|reposted|"
+                       r"\$|try premium|people you can reach|see how you compare|employees|inbox|explore)\b", re.I)
+ROLE_RX = re.compile(r"\b(engineers?|engineering|technician|designer|analyst|scientist|specialist|manager|intern(ship)?|"
+                     r"co-?op|developer|drafter|inspector|planner|coordinator|estimator|surveyor|architect|consultant|"
+                     r"EIT|supervisor|technologist|associate)\b", re.I)
+
+
+def _title_company_guess(lines: list) -> tuple:
+    """LinkedIn / Handshake / Indeed copies: the job title is the first short line with a role word near the top;
+    the company is the line just above it ('Kimley-Horn logo' / 'Kimley-Horn'), or just below it (Handshake)."""
+    def ok(l):
+        return 3 < len(l) < 90 and len(l.split()) <= 12 and not l.endswith(".") and not JUNK_LINE.match(l) \
+            and not _is_location_line(l)
+    for i, l in enumerate(lines[:45]):
+        if ok(l) and ROLE_RX.search(l) and "logo" not in l.lower():
+            co = None
+            for k in (i - 1, i - 2, i - 3, i + 1):
+                if 0 <= k < len(lines):
+                    c = re.sub(r"\s+logo$", "", lines[k], flags=re.I).strip()
+                    if ok(c) and not ROLE_RX.search(c) and not re.search(r"\d", c) and c.lower() not in (
+                            "share", "save", "apply", "linkedin", "handshake", "indeed"):
+                        co = c
+                        break
+            return l, co
+    return None, None
 LOC_LINE = re.compile(r"^[A-Z][\w .'-]{1,40},\s*([A-Z]{2}|[A-Z][a-z]+(?: [A-Z][a-z]+)?)\b")
 
 
@@ -926,6 +952,8 @@ def extract_from_text(text: str, url: str | None, ai: AI | None = None) -> dict:
     text = trim_page(text)
     d = {"description": text}
     lines = [l.strip() for l in text.splitlines() if l.strip()][:80]
+    # 'Pittsburgh, PA · 3 days ago · Over 100 applicants' (LinkedIn): the place is the first part
+    lines = [re.split(r"\s+[·∙•|]\s+", l)[0].strip() if re.search(r"\s[·∙•]\s", l) else l for l in lines]
     loc_i = next((i for i, l in enumerate(lines) if _is_location_line(l)), None)
     name, sure = company_from_text(text, url)
     if loc_i is not None:
@@ -949,6 +977,11 @@ def extract_from_text(text: str, url: str | None, ai: AI | None = None) -> dict:
         cand = [l for l in lines[:15] if 4 < len(l) < 90 and not JUNK_LINE.match(l) and "logo" not in l.lower()]
         if cand:
             d["title"] = cand[0]
+    g_title, g_co = _title_company_guess(lines)
+    if g_title and not ROLE_RX.search(str(d.get("title") or "")):
+        d["title"] = g_title
+    if g_co and (not name or not sure or ROLE_RX.search(name)):
+        name, sure = g_co, False
     if name:
         d["company"], d["_company_sure"] = name, sure
     else:

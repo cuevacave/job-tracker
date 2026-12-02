@@ -13,7 +13,7 @@ It's built for people who apply to a lot of jobs and are tired of copying titles
 - [What it does](#what-it-does)
 - [Privacy](#privacy)
 - [Requirements](#requirements)
-- [Install](#install)
+- [The apply order](#the-apply-order), [Starred jobs](#starred-jobs) and [How Fit works](#how-fit-works)
 - [First things to set](#first-things-to-set)
 - [Usage](#usage)
   - [Add Job](#add-job)
@@ -125,7 +125,9 @@ Double-click any of these in your Job Tracker folder. If Excel has the tracker o
 
 **Notes:**
 - **Some sites (Apple, Motional and others) build pages with code the tool can't read.** If the details look wrong, open the posting in your browser, select all and copy (Cmd+A, Cmd+C), then type `c` at the review prompt.
-- **Pasting a link for a job you already have** offers `r` to re-read it, or `a` to mark it applied.
+- **Pasting a link for a job you already have** offers `r` to re-read it, `a` to mark it applied, or `s` to star it.
+- **Star a job** to put it first: after adding, Add Job asks "Star it?". See [Starred jobs](#starred-jobs).
+- **No Terminal needed:** My Job Board's **+ Add a job** box does the same (link, or the pasted page for LinkedIn and Handshake).
 - **When you apply,** set the job's **Status** to `Applied` (or **Applied?** to `Yes`) and it moves to the Applied tab on the next run. If you use a resume builder that writes `resume_log.csv`, it's done for you: see [Using a resume builder](#using-a-resume-builder).
 
 ### Check Jobs (the job watcher)
@@ -215,9 +217,10 @@ Double-click **My Job Board** (first time: in Terminal, type `bash `, drag **My 
 - **Watch-out words** (Settings) are highlighted on the job and in its description, e.g. thermal or CFD. They never hide a job.
 - **The same job in several places** is one card listing each location; tick the ones you want and press Add (the others count as skipped).
 - **Filters** (press **F** to fold them away): Found (latest scan, this week, older), Tier, company Priority, Group (Referral/Top/Other), Years asked, Posted (this week, last 2 weeks, older), Role Type, Pay listed, and a search box. Tap a chip to show only those; tap again to undo; no chip in a row = all of them. Each chip shows how many jobs you'd see. **Sort** switches between newest found and your apply order on its own, keeping your filters. When a Tier filter leaves 5 or fewer jobs, a note offers to include the other tiers. (Tier 3-4 only has jobs from companies without a lower **Max Tier** on the Watchlist: the scan doesn't keep jobs outside a company's Max Tier. Raise it to see them from the next scan, or deep scan the company for older ones.)
-- **Add (A)** adds the job exactly like Check Jobs > a. **Skip (S)** dismisses it; press a number for a reason (yours are on Settings > **Review: skip reasons**), **O** to type your own, or Enter for none. **Later (L)** moves it to the end for now.
+- **Add (A)** adds the job exactly like Check Jobs > a. **★ Add + star (\*)** adds it and [stars it](#starred-jobs). **Skip (S)** dismisses it; press a number for a reason (yours are on Settings > **Review: skip reasons**), **O** to type your own, or Enter for none. **Later (L)** moves it to the end for now.
 - **Interesting (I)** is for jobs that aren't a fit now but are worth a side project (deep robotics, data/ML...). Pick a reason the same way (Settings > **Review: interesting reasons**). The job leaves New Matches and goes on the **Interesting** tab of the workbook, and the full posting text is saved in `app/saved_postings` (the tab links to it), so you still have it after the posting is taken down.
 - When you've decided on all 5, the next 5 load. Your decisions are recorded as you go and written to the workbook (and the jobs you added put on To Apply) when you press **Save to workbook** or **Done: save and close**, or close the Terminal window. If the tracker is open in Excel, close it first; anything not saved yet is saved the next time you open the screen.
+- **+ Add a job** (top right) adds a job the scans didn't find: LinkedIn, Handshake, a friend's link, a company not on your Watchlist. Paste the link and press **Add to To Apply**. Sites that need you signed in (LinkedIn, Handshake) can't be read from the link alone: open the posting, press Cmd+A then Cmd+C, and paste the whole page into **Posting text** (menus and all are fine). **Job title** and **Company** are optional; type them if the board asks or to correct what it read. Tick **Star it** to star it. A job you already have isn't added twice (same link, requisition ID or posting); starring it still works. The job is added straight to the workbook (close it in Excel first; not while a scan is running).
 - **Resume Builder ↗** (top right) opens the Resume Builder's page. If it isn't running, the board starts it for you, the same as double-clicking **Resume Builder.command** in the Resume Builder folder next to Job Tracker; its page opens in its own tab a few seconds later.
 - **Greyed** shows the jobs the scan filtered (the filters work there too); **Skipped** and **Interesting** show what you skipped or saved, with a **Bring back** button; **Settings** edits your company groups, fit threshold, watch-out words and reasons.
 - **Every decision is kept** in `app/decisions.csv` (date, decision, reason and the job's details), so you can look back at what you add versus skip.
@@ -226,7 +229,7 @@ Double-click **My Job Board** (first time: in Terminal, type `bash `, drag **My 
 
 Let your Mac scan for you every morning. Open **Auto Scan** (first time: in Terminal, type `bash `, drag **Auto Scan.command** in, press Enter) and choose:
 
-- **1 = turn on.** Every active Watchlist company is scanned once a day from 6:30 am. If Excel has the tracker open, or there's no internet yet, it tries again every hour until 9:30 pm. If the Mac was asleep at 6:30, it runs when the Mac wakes. It runs when the lid is open (plugged in, or on battery with 30% or more), or when you've used the Mac in the last 10 minutes; with the lid closed it waits, even plugged in, because macOS sleeps through the scan then (one lid-closed morning took 6 hours, 4 of them asleep). **Leave the lid open overnight** (the screen can still turn off). While it scans it keeps the Mac awake (macOS's caffeinate). Every skipped try is logged with what the Mac reported (power, lid, last used), and if the Mac still went to sleep during a scan the log says so. **A scan never leaves half the companies unread:** any company it couldn't read (a site down, or the Mac asleep) is tried again at the next :30, up to 3 times that day, and only those companies; the day counts as done once every company has been read. One company can take at most 10 minutes (a healthy one takes under 6), even if a single request hangs; past that, what was read is kept and the rest is read next scan. A notification tells you what it found ("7 new matches, 3 in Tier 1-2"); the jobs are on New Matches as usual.
+- **1 = turn on.** Every active Watchlist company is scanned once a day from 6:30 am. If Excel has the tracker open, or there's no internet yet, it tries again every hour until 9:30 pm. If the Mac was asleep at 6:30, it runs when the Mac wakes. It runs when the lid is open (plugged in, or on battery with 30% or more), or with the lid closed only if the screen is on and you've used the Mac in the last 10 minutes (an external monitor and keyboard); otherwise with the lid closed it waits, even plugged in, because macOS sleeps through the scan then (one lid-closed morning took 6 hours, 4 of them asleep). **Leave the lid open overnight** (the screen can still turn off). While it scans it keeps the Mac awake (macOS's caffeinate). Every skipped try is logged with what the Mac reported (power, lid, last used), and if the Mac still went to sleep during a scan the log says so. **A scan never leaves half the companies unread:** any company it couldn't read (a site down, or the Mac asleep) is tried again at the next :30, up to 3 times that day, and only those companies; the day counts as done once every company has been read. One company can take at most 10 minutes (a healthy one takes under 6), even if a single request hangs; past that, what was read is kept and the rest is read next scan. A notification tells you what it found ("7 new matches, 3 in Tier 1-2"); the jobs are on New Matches as usual.
 - **3 = run now.** Start a scan in the background, e.g. to test it. If macOS asks whether Python may access your Desktop or Documents folder, click **Allow** (otherwise the scheduled scan can't open your tracker; see Troubleshooting).
 - **4 = show the log** of the last scan (also in `app/debug/auto_scan.log`).
 - **5 = wake the Mac at 6:25 am** (asks for your Mac password; needs the lid open). Leave it plugged in overnight if you can: check the battery icon says it's charging (`pmset -g ps` in Terminal should say 'AC Power'). Undo with `sudo pmset repeat cancel`.
@@ -273,10 +276,17 @@ After changing your keywords, background, pay target or AI model, double-click *
 One rule decides what to look at and apply to first. It's used by My Job Board, New Matches, To Apply and jobs.csv.
 
 - **Groups** (Settings, or My Job Board's Settings tab): **Apply: referral companies** and **Apply: top companies**, comma-separated. Every other company is Other. Names match like Co. Priority does, so a job filed under a company's legal name still counts.
-- **Order:** jobs in Tier 1-2 (Home and your Areas) first: Referral, then Top, then Other. Then every other job (Tier 3-4, remote, place unclear) in the same group order.
+- **Order:** [starred jobs](#starred-jobs) first of all. Then jobs in Tier 1-2 (Home and your Areas): Referral, then Top, then Other. Then every other job (Tier 3-4, remote, place unclear) in the same group order.
 - **Within a group:** jobs whose **Fit** is below **Apply: fit threshold** (default 5) go last. The rest go by Fit in steps of 2 (8-10, then 6-8, ...), where a **Tier 1** job counts 2 points higher: a Pittsburgh job at 8 or more comes before every Tier 2 job in its group, and one at 7 sits with Tier 2 jobs at 9. Within a step, jobs asking 0-2 years come first, then "not stated", then more; then the **freshest** first; then highest Fit.
 - **Freshest** combines the posted date and the deadline: a job never counts as older than the days it has left before its deadline, minus one. Posted 4 days ago with 1 day left counts as posted today, so it comes before a job posted yesterday; posted a month ago with a week left counts as 6 days old. A passed deadline is ignored (many stay open; the daily link check catches closed ones).
 - **Fit** is the same 0-10 score on New Matches and To Apply (see [How Fit works](#how-fit-works)); the AI can refine it on To Apply with Rescore Jobs.
+
+### Starred jobs
+
+Star the jobs you most want to apply to and they go first: at the top of To Apply, and Apply Rank 1, 2, ... in jobs.csv (what the Resume Builder sorts by). There's no extra column: a starred job has a **★** at the start of its **Notes**, and its **Fit** shows **10** with the note "★ Starred by you (fit set to 10)". Starred jobs are ordered among themselves by the usual rules.
+
+- **Star:** ★ Add + star (\*) on My Job Board, the Star it box under + Add a job, "Star it?" in Add Job (or `s` for a job you already have), or in Excel type `*` at the start of the job's Notes (it becomes ★ on the next run).
+- **Unstar:** delete the ★ from Notes. On the next run the real Fit comes back.
 
 ### How Fit works
 

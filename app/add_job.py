@@ -283,12 +283,16 @@ def use_hint(d, hint):
     return d
 
 
-def add_one(tr, ai, url, hint=None, quick=False):
-    """Add one posting. quick=True (jobs marked Add on New Matches): no questions at all, no AI, no saving here
-    (the caller saves); returns 'added', 'exists' or 'unread'."""
+def add_one(tr, ai, url, hint=None, quick=False, posting=None, star=False):
+    """Add one posting. quick=True (jobs marked Add on New Matches, or My Job Board's Add a job box): no questions at
+    all, no AI, no saving here (the caller saves); returns 'added', 'exists' or 'unread'. posting = the posting
+    already read (e.g. from pasted text) instead of opening the link. star=True stars the job (also when it's
+    already tracked)."""
     s = tr.s
     existing = tr.find_by_link(url)
     if existing and quick:
+        if star:
+            common.set_star(existing)
         return "exists"
     if existing:
         print(f"\n  Already tracked: #{existing['id']} {existing.get('title')} @ {existing.get('company')} "
@@ -300,8 +304,14 @@ def add_one(tr, ai, url, hint=None, quick=False):
         print(opts)
         if existing.get("applied") != "Yes":
             print("  a = mark it as applied")
+        print("  s = " + ("unstar it" if common.is_starred(existing) else
+                          "star it (fit shown as 10, top of To Apply / the Resume Builder's list)"))
         v = ask("  Choose (Enter = leave it as is): ").lower()
-        if v == "r":
+        if v == "s":
+            common.set_star(existing, not common.is_starred(existing))
+            tr.save()
+            print("  Starred." if common.is_starred(existing) else "  Star removed.")
+        elif v == "r":
             recapture(tr, ai, existing, url)
         elif v == "a" and existing.get("applied") != "Yes":
             mark_applied(existing)
@@ -311,7 +321,7 @@ def add_one(tr, ai, url, hint=None, quick=False):
 
     if quick:
         try:
-            d = extract(url, ai)
+            d = posting or extract(url, ai)
         except Exception:
             d = None
         if not d or not d.get("title") or len(d.get("description") or "") < 200:
@@ -377,6 +387,8 @@ def add_one(tr, ai, url, hint=None, quick=False):
         if not common._direct(dup.get("link")) and common._direct(url):
             dup["link"] = url  # keep the job's own page rather than a search-results address
         if quick:
+            if star:
+                common.set_star(dup)
             return "exists"
         print(f"\n  Already tracked: #{dup['id']} {dup.get('title')} @ {dup.get('company')} is this same job "
               f"(same requisition ID or identical posting, different link). Not added again.")
@@ -396,6 +408,8 @@ def add_one(tr, ai, url, hint=None, quick=False):
     job["fit_score"], job["fit_notes"] = scoring.fit(job, s, ai)
     if ai.enabled and s.get("background"):
         print(f" done ({time.time() - t0:.0f}s)")
+    if star:
+        common.set_star(job)
     tr.add(job)
     if quick:
         write_posting_file(job, url)
@@ -407,12 +421,16 @@ def add_one(tr, ai, url, hint=None, quick=False):
         print(f"\n  PRIORITY: {p}/100   ({scoring.breakdown(job, s)})")
         if job.get("fit_notes"):
             print(f"  {job['fit_notes'][:300]}")
+        if ask("  Star it? Starred jobs show fit 10/10 and go to the top of To Apply and the Resume Builder's "
+               "list (y = star, Enter = no): ").lower() in ("y", "yes", "s"):
+            common.set_star(job)
 
     header = posting_header(job, url)
     write_posting_file(job, url)
 
     tr.save()
-    print(f"  Saved as #{job['id']} on the {'Applied' if applied else 'To Apply'} tab.")
+    print(f"  Saved as #{job['id']} on the {'Applied' if applied else 'To Apply'} tab"
+          f"{' (starred, at the top)' if common.is_starred(job) else ''}.")
     LAST["posting"] = header + (job.get("description") or "")
     if not applied and yes(s.get("copy_desc")):
         clip = clipboard_get().strip()
