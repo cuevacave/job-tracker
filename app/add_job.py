@@ -304,13 +304,13 @@ def add_one(tr, ai, url, hint=None, quick=False, posting=None, star=False):
         print(opts)
         if existing.get("applied") != "Yes":
             print("  a = mark it as applied")
-        print("  s = " + ("unstar it" if common.is_starred(existing) else
-                          "star it (fit shown as 10, top of To Apply / the Resume Builder's list)"))
+        print("  t = " + ("no longer a top pick" if common.is_starred(existing) else
+                          "top pick (fit shown as 10, top of your list)"))
         v = ask("  Choose (Enter = leave it as is): ").lower()
-        if v == "s":
+        if v in ("t", "s"):
             common.set_star(existing, not common.is_starred(existing))
             tr.save()
-            print("  Starred." if common.is_starred(existing) else "  Star removed.")
+            print("  Top pick: it's at the top of your list." if common.is_starred(existing) else "  No longer a top pick.")
         elif v == "r":
             recapture(tr, ai, existing, url)
         elif v == "a" and existing.get("applied") != "Yes":
@@ -421,8 +421,8 @@ def add_one(tr, ai, url, hint=None, quick=False, posting=None, star=False):
         print(f"\n  PRIORITY: {p}/100   ({scoring.breakdown(job, s)})")
         if job.get("fit_notes"):
             print(f"  {job['fit_notes'][:300]}")
-        if ask("  Star it? Starred jobs show fit 10/10 and go to the top of To Apply and the Resume Builder's "
-               "list (y = star, Enter = no): ").lower() in ("y", "yes", "s"):
+        if ask("  Top pick? It shows fit 10/10 and goes to the top of your list (y = yes, Enter = no): "
+               ).lower() in ("y", "yes", "t"):
             common.set_star(job)
 
     header = posting_header(job, url)
@@ -430,7 +430,7 @@ def add_one(tr, ai, url, hint=None, quick=False, posting=None, star=False):
 
     tr.save()
     print(f"  Saved as #{job['id']} on the {'Applied' if applied else 'To Apply'} tab"
-          f"{' (starred, at the top)' if common.is_starred(job) else ''}.")
+          f"{' (top pick, at the top)' if common.is_starred(job) else ''}.")
     LAST["posting"] = header + (job.get("description") or "")
     if not applied and yes(s.get("copy_desc")):
         clip = clipboard_get().strip()

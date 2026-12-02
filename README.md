@@ -13,7 +13,7 @@ It's built for people who apply to a lot of jobs and are tired of copying titles
 - [What it does](#what-it-does)
 - [Privacy](#privacy)
 - [Requirements](#requirements)
-- [The apply order](#the-apply-order), [Starred jobs](#starred-jobs) and [How Fit works](#how-fit-works)
+- [The apply order](#the-apply-order), [Top picks](#top-picks) and [How Fit works](#how-fit-works)
 - [First things to set](#first-things-to-set)
 - [Usage](#usage)
   - [Add Job](#add-job)
@@ -125,8 +125,8 @@ Double-click any of these in your Job Tracker folder. If Excel has the tracker o
 
 **Notes:**
 - **Some sites (Apple, Motional and others) build pages with code the tool can't read.** If the details look wrong, open the posting in your browser, select all and copy (Cmd+A, Cmd+C), then type `c` at the review prompt.
-- **Pasting a link for a job you already have** offers `r` to re-read it, `a` to mark it applied, or `s` to star it.
-- **Star a job** to put it first: after adding, Add Job asks "Star it?". See [Starred jobs](#starred-jobs).
+- **Pasting a link for a job you already have** offers `r` to re-read it, `a` to mark it applied, or `t` to make it a top pick.
+- **Top pick:** after adding, Add Job asks "Top pick?". A top pick goes to the top of your list; see [Top picks](#top-picks).
 - **No Terminal needed:** My Job Board's **+ Add a job** box does the same (link, or the pasted page for LinkedIn and Handshake).
 - **When you apply,** set the job's **Status** to `Applied` (or **Applied?** to `Yes`) and it moves to the Applied tab on the next run. If you use a resume builder that writes `resume_log.csv`, it's done for you: see [Using a resume builder](#using-a-resume-builder).
 
@@ -211,18 +211,27 @@ All the lists are on Settings under **JOB WATCHER** (filter years, degree fields
 
 ### My Job Board
 
-Double-click **My Job Board** (first time: in Terminal, type `bash `, drag **My Job Board.command** in, press Enter). A page opens in your browser; it's served from your Mac only, nothing goes online. Keep the Terminal window open while you review.
+Double-click **My Job Board** (first time: in Terminal, type `bash `, drag **My Job Board.command** in, press Enter). A page opens in your browser; it's served from your Mac only, nothing goes online. Keep the Terminal window open while you use it.
 
-- **To review** shows your undecided New Matches, 5 at a time. **It opens on everything, newest found first**, so the jobs from the latest scan are on top with a green **New** tag. Press **My order (Tier 1-2)** to switch to your preferences: Tier 1-2 only, in the [apply order](#the-apply-order). **Newest (everything)** brings the first view back. Each job shows its company and group, title, years asked, Fit, pay, posted date, locations and tiers, requirements, the fit notes, and the full saved description (click **Description** or press **E**). The link is there too.
+The tabs: **New matches** (jobs the scans found, to decide on) · **My list** (the jobs you're applying to) · **Interesting** · **Skipped** · **Filtered out** · **Settings**.
+
+- **New matches** shows your undecided New Matches, 5 at a time. **It opens on everything, newest found first**, so the jobs from the latest scan are on top with a green **New** tag. Press **My order (Tier 1-2)** to switch to your preferences: Tier 1-2 only, in the [apply order](#the-apply-order). **Newest (everything)** brings the first view back. Each job shows its company and group, title, years asked, Fit, pay, posted date, locations and tiers, requirements, the fit notes, and the full saved description (click **Description** or press **E**). The link is there too.
 - **Watch-out words** (Settings) are highlighted on the job and in its description, e.g. thermal or CFD. They never hide a job.
 - **The same job in several places** is one card listing each location; tick the ones you want and press Add (the others count as skipped).
 - **Filters** (press **F** to fold them away): Found (latest scan, this week, older), Tier, company Priority, Group (Referral/Top/Other), Years asked, Posted (this week, last 2 weeks, older), Role Type, Pay listed, and a search box. Tap a chip to show only those; tap again to undo; no chip in a row = all of them. Each chip shows how many jobs you'd see. **Sort** switches between newest found and your apply order on its own, keeping your filters. When a Tier filter leaves 5 or fewer jobs, a note offers to include the other tiers. (Tier 3-4 only has jobs from companies without a lower **Max Tier** on the Watchlist: the scan doesn't keep jobs outside a company's Max Tier. Raise it to see them from the next scan, or deep scan the company for older ones.)
-- **Add (A)** adds the job exactly like Check Jobs > a. **★ Add + star (\*)** adds it and [stars it](#starred-jobs). **Skip (S)** dismisses it; press a number for a reason (yours are on Settings > **Review: skip reasons**), **O** to type your own, or Enter for none. **Later (L)** moves it to the end for now.
+- **Add (A)** puts the job on My list (the same as Check Jobs > a). **★ Top pick (T)** adds it as a [top pick](#top-picks), at the top of My list. **Skip (S)** dismisses it; press a number for a reason (yours are on Settings > **Review: skip reasons**), **O** to type your own, or Enter for none. **Later (L)** moves it to the end for now.
 - **Interesting (I)** is for jobs that aren't a fit now but are worth a side project (deep robotics, data/ML...). Pick a reason the same way (Settings > **Review: interesting reasons**). The job leaves New Matches and goes on the **Interesting** tab of the workbook, and the full posting text is saved in `app/saved_postings` (the tab links to it), so you still have it after the posting is taken down.
-- When you've decided on all 5, the next 5 load. Your decisions are recorded as you go and written to the workbook (and the jobs you added put on To Apply) when you press **Save to workbook** or **Done: save and close**, or close the Terminal window. If the tracker is open in Excel, close it first; anything not saved yet is saved the next time you open the screen.
-- **+ Add a job** (top right) adds a job the scans didn't find: LinkedIn, Handshake, a friend's link, a company not on your Watchlist. Paste the link and press **Add to To Apply**. Sites that need you signed in (LinkedIn, Handshake) can't be read from the link alone: open the posting, press Cmd+A then Cmd+C, and paste the whole page into **Posting text** (menus and all are fine). **Job title** and **Company** are optional; type them if the board asks or to correct what it read. Tick **Star it** to star it. A job you already have isn't added twice (same link, requisition ID or posting); starring it still works. The job is added straight to the workbook (close it in Excel first; not while a scan is running).
-- **Resume Builder ↗** (top right) opens the Resume Builder's page. If it isn't running, the board starts it for you, the same as double-clicking **Resume Builder.command** in the Resume Builder folder next to Job Tracker; its page opens in its own tab a few seconds later.
-- **Greyed** shows the jobs the scan filtered (the filters work there too); **Skipped** and **Interesting** show what you skipped or saved, with a **Bring back** button; **Settings** edits your company groups, fit threshold, watch-out words and reasons.
+- When you've decided on all 5, the next 5 load. Your decisions are recorded as you go and written to the workbook (and the jobs you added put on My list) when you press **Save to workbook** or **Done: save and close**, or close the Terminal window. If the tracker is open in Excel, close it first; anything not saved yet is saved the next time you open the screen.
+- **My list** is the **To Apply** tab of the workbook, in the [apply order](#the-apply-order): top picks first. Each job shows its company, title, Fit, pay, place and tier, posted date, deadline, years asked, the latest link check, your notes and the description. The buttons:
+  - **★ Top pick** moves it to the top (**Not a top pick** undoes it).
+  - **Applied** moves it to **Applied** (switch at the top: **To apply / Applied**). On Applied, **Not applied** moves a job back if you pressed it by mistake. If you use a resume builder that writes `resume_log.csv`, jobs you submit there move to Applied by themselves.
+  - **Remove** takes it off: **Not interested** (status Skipped) or **Job closed** (status Expired). Both go to the Closed tab of the workbook.
+  - **Copy posting** copies the whole posting (title, company, place, pay, link and the text), ready to paste into ChatGPT, Claude or your notes to tailor your resume.
+  - **5 at a time** or **Show all** (a compact table); filters by Tier, Group and Role, and a search box. After each change, **Undo** appears at the top until you change something else.
+  - Like everything on the board, these changes are written to the workbook when you press **Save** or **Done**.
+- **+ Add a job** (top right) adds a job from anywhere: LinkedIn, Handshake, a friend's link, a company not on your Watchlist. Paste the link and press **Add**; it goes on My list. Sites that need you signed in (LinkedIn, Handshake) can't be read from the link alone: open the posting, press Cmd+A then Cmd+C, and paste the whole page into **Posting text** (menus and all are fine). **Job title** and **Company** are optional; type them if the board asks or to correct what it read. Tick **Top pick** to put it at the top. A job you already have isn't added twice (same link, requisition ID or posting); ticking Top pick still makes it one. The job is added straight to the workbook (close it in Excel first; not while a scan is running).
+- **Resume Builder ↗** (top right; only when there's a **Resume Builder** folder next to Job Tracker) opens the Resume Builder's page. If it isn't running, the board starts it for you, the same as double-clicking **Resume Builder.command** in the Resume Builder folder next to Job Tracker; its page opens in its own tab a few seconds later.
+- **Filtered out** shows the jobs the scan set aside, with the reason (too many years asked, a skip word, outside a company's Max Tier...; the filters work there too); **Skipped** and **Interesting** show what you skipped or saved, with a **Bring back** button; **Settings** edits your company groups, fit threshold, watch-out words and reasons.
 - **Every decision is kept** in `app/decisions.csv` (date, decision, reason and the job's details), so you can look back at what you add versus skip.
 
 ### Automatic daily scan
@@ -276,17 +285,17 @@ After changing your keywords, background, pay target or AI model, double-click *
 One rule decides what to look at and apply to first. It's used by My Job Board, New Matches, To Apply and jobs.csv.
 
 - **Groups** (Settings, or My Job Board's Settings tab): **Apply: referral companies** and **Apply: top companies**, comma-separated. Every other company is Other. Names match like Co. Priority does, so a job filed under a company's legal name still counts.
-- **Order:** [starred jobs](#starred-jobs) first of all. Then jobs in Tier 1-2 (Home and your Areas): Referral, then Top, then Other. Then every other job (Tier 3-4, remote, place unclear) in the same group order.
+- **Order:** [top picks](#top-picks) first of all. Then jobs in Tier 1-2 (Home and your Areas): Referral, then Top, then Other. Then every other job (Tier 3-4, remote, place unclear) in the same group order.
 - **Within a group:** jobs whose **Fit** is below **Apply: fit threshold** (default 5) go last. The rest go by Fit in steps of 2 (8-10, then 6-8, ...), where a **Tier 1** job counts 2 points higher: a Pittsburgh job at 8 or more comes before every Tier 2 job in its group, and one at 7 sits with Tier 2 jobs at 9. Within a step, jobs asking 0-2 years come first, then "not stated", then more; then the **freshest** first; then highest Fit.
 - **Freshest** combines the posted date and the deadline: a job never counts as older than the days it has left before its deadline, minus one. Posted 4 days ago with 1 day left counts as posted today, so it comes before a job posted yesterday; posted a month ago with a week left counts as 6 days old. A passed deadline is ignored (many stay open; the daily link check catches closed ones).
 - **Fit** is the same 0-10 score on New Matches and To Apply (see [How Fit works](#how-fit-works)); the AI can refine it on To Apply with Rescore Jobs.
 
-### Starred jobs
+### Top picks
 
-Star the jobs you most want to apply to and they go first: at the top of To Apply, and Apply Rank 1, 2, ... in jobs.csv (what the Resume Builder sorts by). There's no extra column: a starred job has a **★** at the start of its **Notes**, and its **Fit** shows **10** with the note "★ Starred by you (fit set to 10)". Starred jobs are ordered among themselves by the usual rules.
+Make the jobs you most want to apply to **top picks** and they go first: at the top of My list (the To Apply tab), and Apply Rank 1, 2, ... in jobs.csv (what a resume builder sorts by). There's no extra column: a top pick has a **★** at the start of its **Notes**, and its **Fit** shows **10** with the note "★ Top pick (fit set to 10)". Top picks are ordered among themselves by the usual rules.
 
-- **Star:** ★ Add + star (\*) on My Job Board, the Star it box under + Add a job, "Star it?" in Add Job (or `s` for a job you already have), or in Excel type `*` at the start of the job's Notes (it becomes ★ on the next run).
-- **Unstar:** delete the ★ from Notes. On the next run the real Fit comes back.
+- **Make one:** ★ Top pick (T) on a new match or on My list, the Top pick box under + Add a job, "Top pick?" in Add Job (or `t` for a job you already have), or in Excel type `*` at the start of the job's Notes (it becomes ★ on the next run).
+- **Undo:** Not a top pick on My list, or delete the ★ from Notes. On the next run the real Fit comes back.
 
 ### How Fit works
 

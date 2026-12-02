@@ -984,8 +984,12 @@ def normalize(j: dict, tr: Tracker):
     st = str(j.get("status") or "").strip().title()
     st = st if st in STATUSES else ("" if not st else st)
     ap = "Yes" if yes(j.get("applied")) else "No"
-    if st and st not in ("Saved", "Skipped") and st in STATUSES:
-        ap = "Yes"
+    if st and st not in ("Saved", "Skipped", "Expired") and st in STATUSES:
+        ap = "Yes"  # Expired = the posting closed: applied or not, so it doesn't say
+    if st == "Expired" and ap == "Yes" and _expired_not_applied(j):
+        ap, j["date_applied"] = "No", None  # marked applied by mistake when it expired (before update 29)
+        if j.get("next_action") == "Add resume version":
+            j["next_action"] = None
     if not st:
         st = "Applied" if ap == "Yes" else "Saved"
     if ap == "Yes" and st == "Saved":
@@ -997,17 +1001,30 @@ def normalize(j: dict, tr: Tracker):
     j["status"], j["applied"] = st, ap
 
 
-STAR_NOTE = "\u2605 Starred by you (fit set to 10). "
+def _expired_not_applied(j: dict) -> bool:
+    """Before update 29 an Expired job was also marked applied, dated the day it expired. Spot those: applied on the
+    date in its '[Expired mm/dd/yy' note, or never given a resume and told to 'Add resume version'."""
+    d = to_date(j.get("date_applied"))
+    d = d.date() if isinstance(d, dt.datetime) else d
+    days = {m for m in re.findall(r"\[Expired (\d\d/\d\d/\d\d)", str(j.get("notes") or ""))}
+    if isinstance(d, dt.date) and d.strftime("%m/%d/%y") in days:
+        return True
+    return not j.get("resume") and j.get("next_action") == "Add resume version" and bool(days)
+
+
+STAR_NOTE = "\u2605 Top pick (fit set to 10). "
+OLD_STAR_NOTES = ("\u2605 Starred by you (fit set to 10). ",)
 
 
 def is_starred(j: dict) -> bool:
+    """A top pick (★ in Notes)."""
     import apply
     return apply.starred(j)
 
 
 def set_star(j: dict, on: bool = True):
-    """Star (or unstar) a job: a ★ at the start of its Notes. Tracker.save() then shows its fit as 10, and the
-    apply order (To Apply tab, jobs.csv Apply Rank) puts it first."""
+    """Make a job a top pick (or not): a ★ at the start of its Notes. Tracker.save() then shows its fit as 10, and
+    the apply order (My list / To Apply tab, jobs.csv Apply Rank) puts it first."""
     import apply
     n = str(j.get("notes") or "").strip()
     if on and not is_starred(j):
@@ -1019,8 +1036,12 @@ def set_star(j: dict, on: bool = True):
 
 
 def star_fit(j: dict, s: dict):
-    """A starred job shows fit 10/10. Take the star off (delete the ★ in Notes) and the real fit comes back."""
+    """A top pick shows fit 10/10. Take the ★ out of Notes and the real fit comes back."""
     notes = str(j.get("fit_notes") or "")
+    for old in OLD_STAR_NOTES:
+        if notes.startswith(old):
+            notes = STAR_NOTE + notes[len(old):]
+            j["fit_notes"] = notes
     if is_starred(j):
         set_star(j)  # a * typed in Excel becomes ★
         if j.get("fit_score") != 10 or not notes.startswith(STAR_NOTE):
