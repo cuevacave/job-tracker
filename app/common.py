@@ -10,6 +10,7 @@ from urllib.parse import urlparse
 import shutil
 import subprocess
 import sys
+import time
 import warnings
 from pathlib import Path
 
@@ -28,7 +29,7 @@ STATE_PATH = APP_DIR / "state.json"
 ACCOUNTS_PATH = APP_DIR / "accounts.json"
 BACKUP_DIR = APP_DIR / "backups"
 POSTINGS_DIR = ROOT / "Postings"
-BACKUPS_KEEP = 15
+BACKUPS_KEEP = 10
 
 # ---------------------------------------------------------------- columns
 # (key, header, width, kind)  kind: in = value, calc = Excel formula, grp = value in the collapsed group
@@ -1092,8 +1093,28 @@ def read_tab(ws) -> list:
 CODE_BACKUPS_KEEP = 10
 
 
+DEBUG_KEEP_DAYS = 30
+DEBUG_ALWAYS = {"titles.csv", "titles-previous.csv", "skipped.csv", "auto_scan.log", "no_pay.txt", "unread.txt",
+                "coverage.csv", "coverage.txt"}  # the latest of each is replaced by each run; kept
+
+
+def prune_debug():
+    """app/debug: delete saved pages and test files older than 30 days (the files each run replaces are kept)."""
+    d = APP_DIR / "debug"
+    cut = time.time() - DEBUG_KEEP_DAYS * 86400
+    try:
+        for f in sorted(d.rglob("*"), key=lambda x: -len(x.parts)):  # files first, then the folders they emptied
+            if f.is_file() and f.name not in DEBUG_ALWAYS and f.stat().st_mtime < cut:
+                f.unlink()
+            elif f.is_dir() and not any(f.iterdir()):
+                f.rmdir()
+    except OSError:
+        pass
+
+
 def prune_backups():
-    """Keep the newest 15 workbook backups (any name starting Job_Tracker) and the newest 10 program-file backups."""
+    """Keep the newest 10 workbook backups (any name starting Job_Tracker) and the newest 10 program-file backups;
+    tidy app/debug."""
     try:
         books = sorted(BACKUP_DIR.glob("Job_Tracker*.xlsx"), key=lambda f: f.stat().st_mtime)
         for f in books[:-BACKUPS_KEEP]:
@@ -1103,6 +1124,7 @@ def prune_backups():
             shutil.rmtree(d, ignore_errors=True)
     except OSError:
         pass  # never let tidying up stop a save
+    prune_debug()
 
 
 def save_workbook(wb):

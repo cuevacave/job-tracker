@@ -343,8 +343,16 @@ def _job_attrs(j: dict, rules) -> dict:
             "grp": rules.group(j.get("company"), j.get("link")), "role": j.get("role_type") or "Other"}
 
 
-def list_jobs(which: str, f: dict) -> tuple:
-    """(jobs on My list in the apply order, or applied jobs newest first; filter counts; totals)."""
+LIST_SORTS = ("fit", "order", "added")
+
+
+def _norm(x) -> str:
+    return re.sub(r"[^a-z0-9]+", "", re.sub(r"\(referral\)", "", str(x or ""), flags=re.I).lower())
+
+
+def list_jobs(which: str, f: dict, sort: str = "fit") -> tuple:
+    """(jobs on My list, or applied jobs newest first; filter counts; totals). sort: 'fit' = top picks, then Fit
+    (highest first); 'order' = the apply order (jobs.csv Apply Rank); 'added' = last added first."""
     s, rules, _ = view()
     pend = _list_pending()
     jobs = [_overlay(j, pend) for j in _VIEW["jobs"]]
@@ -356,8 +364,13 @@ def list_jobs(which: str, f: dict) -> tuple:
         jobs = [j for j in jobs if q in f"{j.get('company')} {j.get('title')} {j.get('location')} {j.get('notes')}".lower()]
     if which == "applied":
         jobs.sort(key=lambda j: str(common.to_date(j.get("date_applied")) or ""), reverse=True)
-    else:
+    elif sort == "added":
+        jobs.sort(key=lambda j: (str(common.to_date(j.get("date_added")) or ""), num_id(j)), reverse=True)
+    elif sort == "order":
         jobs.sort(key=rules.job_key)
+    else:
+        fit = lambda j: j.get("fit_score") if isinstance(j.get("fit_score"), (int, float)) else -1  # noqa: E731
+        jobs.sort(key=lambda j: (0 if common.is_starred(j) else 1, -fit(j), rules.job_key(j)))
     attrs = [_job_attrs(j, rules) for j in jobs]
     counts = {k: {} for k in LIST_FACETS}
     ok = lambda a, skip=None: all(k == skip or not f.get(k) or a[k] in f[k] for k in LIST_FACETS)  # noqa: E731
@@ -366,6 +379,22 @@ def list_jobs(which: str, f: dict) -> tuple:
             if ok(a, k):
                 counts[k][a[k]] = counts[k].get(a[k], 0) + 1
     return [j for j, a in zip(jobs, attrs) if ok(a)], counts, totals, rules
+
+
+def num_id(j) -> int:
+    try:
+        return int(j.get("id"))
+    except (TypeError, ValueError):
+        return 0
+
+
+def _same_title_applied() -> dict:
+    """(company, title) -> id of a job you applied to: flags a different posting of a job you already applied to."""
+    out = {}
+    for j in _VIEW["jobs"]:
+        if common.tab_for(j) == "Applied":
+            out.setdefault((_norm(j.get("company")), _norm(j.get("title"))), j.get("id"))
+    return out
 
 
 def _iso(d):
@@ -391,7 +420,10 @@ def job_json(j: dict, rules, lc_state, full: bool) -> dict:
            "pay": common.fmt_pay(j.get("pay_min"), j.get("pay_max"), j.get("pay_unit")) if j.get("pay_min") else None,
            "posted": posted.isoformat() if posted else None, "ago": _days_ago(posted), "deadline": _iso(j.get("deadline")),
            "years": j.get("years_req"), "link": j.get("link"), "link_check": lc, "status": j.get("status"),
-           "applied": _iso(j.get("date_applied")),
+           "applied": _iso(j.get("date_applied")), "added": _iso(j.get("date_added")),
+           "resume": bool(j.get("resume")) and j.get("applied") != "Yes",
+           "same_as": None if j.get("applied") == "Yes" else
+           (_same_title_applied().get((_norm(j.get("company")), _norm(j.get("title")))) or None),
            "notes": re.sub(r"^\s*\u2605\s*", "", str(j.get("notes") or "")).strip()}
     if full:
         out["description"] = str(j.get("description") or "")
@@ -767,7 +799,7 @@ class Handler(BaseHTTPRequestHandler):
             if u.path == "/api/list":
                 f = {k: set(x for x in q[k].split(",") if x) for k in LIST_FACETS if q.get(k)}
                 f["q"] = q.get("q", "")
-                jobs, counts, totals, rules = list_jobs(q.get("which", "todo"), f)
+                jobs, counts, totals, rules = list_jobs(q.get("which", "todo"), f, q.get("sort", "fit"))
                 show_all = q.get("all") == "1"
                 page = max(0, int(q.get("page", 0)))
                 part = jobs if show_all else jobs[page * PAGE:(page + 1) * PAGE]
@@ -865,7 +897,7 @@ button.act:hover{border-color:var(--acc)}main{max-width:980px;margin:0 auto;padd
 .nudge{margin:0 0 12px;padding:10px 14px;border-radius:8px;background:var(--warnbg);color:var(--warn);font-size:14px}.nudge button{margin-left:8px}
 .g.new{background:#e5f4e4;color:#1e7b34;font-weight:600}
 .btns .int{border-color:#7a5af8;color:#7a5af8}.btns .star{border-color:#b7791f;color:#b7791f}.btns .star.on{background:#fdf3d8}
-.g.tp{background:#fdf3d8;color:#8a5a00;font-weight:600}.g.lcbad{background:var(--warnbg);color:var(--warn)}.ti a{color:inherit;text-decoration:none}.ti a:hover{text-decoration:underline}
+.g.tp{background:#fdf3d8;color:#8a5a00;font-weight:600}.g.rb{background:#e7f1fb;color:#1d4f86}.g.lcbad{background:var(--warnbg);color:var(--warn)}.ti a{color:inherit;text-decoration:none}.ti a:hover{text-decoration:underline}
 #lbox{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px 14px;margin:0 0 14px}#lbox .gap{width:18px}#lq{font:inherit;font-size:13px;padding:3px 9px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--fg);width:240px}
 .ltab{width:100%;border-collapse:collapse;background:var(--card);border:1px solid var(--line);border-radius:10px;font-size:14px}.ltab th{text-align:left;font-size:12.5px;color:var(--mut);font-weight:600;padding:8px 8px;border-bottom:1px solid var(--line)}
 .ltab td{padding:7px 8px;border-bottom:1px solid var(--line);vertical-align:top}.ltab tr:last-child td{border-bottom:0}.ltab .sub{font-size:12.5px;color:var(--mut)}.ltab a{color:var(--fg)}
@@ -973,29 +1005,32 @@ if(k==="a")act(focus,"add");else if(k==="t")act(focus,"star");else if(k==="s")ac
 else if(k==="f"&&$("#fbox")){const d=$("#fbox");d.open=!d.open}
 else if(k==="e"&&el){const d=el.querySelector("details:not(#fbox)");d.open=!d.open}else if(k==="n"&&$("#next")&&!$("#next").disabled){page++;focus=0;load()}else if(k==="p"&&page){page--;focus=0;load()}});
 const HELP0=$("#help").innerHTML;
-function setHelp(){$("#help").innerHTML=tab==="list"?"My list is the To Apply tab of your tracker, in the order to apply: top picks (&#9733;) first. <b>Top pick</b> moves a job to the top; <b>Applied</b> moves it to Applied; <b>Remove</b> takes it off (not interested, or the job closed); <b>Copy posting</b> copies the full posting to paste into ChatGPT or Claude. <b>N/P</b> next/previous 5.<br>Changes go into the workbook when you press <b>Save</b> or <b>Done</b>.":HELP0}
+function setHelp(){$("#help").innerHTML=tab==="list"?"My list is the To Apply tab of your tracker. <b>Sort</b>: top picks (&#9733;) then Fit, the apply order (jobs.csv's Apply Rank, what the Resume Builder goes by), or last added. <b>Top pick</b> moves a job to the top; <b>Applied</b> moves it to Applied; <b>Remove</b> takes it off (not interested, or the job closed); <b>Copy posting</b> copies the full posting to paste into ChatGPT or Claude. <b>N/P</b> next/previous 5.<br>Changes go into the workbook when you press <b>Save</b> or <b>Done</b>.":HELP0}
 const LFL={tier:["Tier",["1","2","u","3","4"],{u:"? (unclear)"}],grp:["Group",["Referral","Top","Other"],{}],role:["Role",null,{}]};
-let lwhich="todo",lall=store.get("jt_lall",false),lf={},lq="";
-function lquery(){let q=`which=${lwhich}&page=${page}&all=${lall?1:0}`;for(const k in LFL)if(lf[k]&&lf[k].length)q+=`&${k}=${encodeURIComponent(lf[k].join(","))}`;if(lq)q+=`&q=${encodeURIComponent(lq)}`;return q}
+let lwhich="todo",lall=store.get("jt_lall",false),lf={},lq="",lsort=store.get("jt_lsort","fit");
+const LSORTS=[["fit","Top picks, then Fit"],["order","Apply order"],["added","Last added"]];
+function lquery(){let q=`which=${lwhich}&page=${page}&all=${lall?1:0}&sort=${lsort}`;for(const k in LFL)if(lf[k]&&lf[k].length)q+=`&${k}=${encodeURIComponent(lf[k].join(","))}`;if(lq)q+=`&q=${encodeURIComponent(lq)}`;return q}
 async function loadList(){data=await api(`/api/list?${lquery()}`);if(data.error){msg(data.error);return}if(!data.jobs.length&&page>0){page--;return loadList()}pend(data);renderListBar();renderList()}
 function renderListBar(){const c=data.counts||{},T=data.totals||{};
 const chips=Object.keys(LFL).map(k=>{let vals=LFL[k][1];const have=c[k]||{};if(!vals)vals=Object.keys(have).sort((a,b)=>have[b]-have[a]);const sel=lf[k]||[];vals=vals.filter(v=>have[v]||sel.includes(v));if(!vals.length)return"";
 return `<div class="frow"><b>${LFL[k][0]}</b>${vals.map(v=>`<button class="fc${sel.includes(v)?" on":""}${have[v]?"":" zero"}" data-lf="${k}" data-v="${esc(v)}">${esc(LFL[k][2][v]??v)}<span>(${have[v]||0})</span></button>`).join("")}</div>`}).join("");
-$("#filters").innerHTML=`<div id="lbox"><div class="frow"><b>Show</b><button class="fc${lwhich==="todo"?" on":""}" data-w="todo">To apply<span>(${T.todo??0})</span></button><button class="fc${lwhich==="applied"?" on":""}" data-w="applied">Applied<span>(${T.applied??0})</span></button><span class="gap"></span><button class="fc${lall?"":" on"}" data-all="0">5 at a time</button><button class="fc${lall?" on":""}" data-all="1">Show all</button></div>${chips}<div class="frow"><b>Search</b><input id="lq" placeholder="company, title, place or notes" value="${esc(lq)}"></div></div>`;
+$("#filters").innerHTML=`<div id="lbox"><div class="frow"><b>Show</b><button class="fc${lwhich==="todo"?" on":""}" data-w="todo">To apply<span>(${T.todo??0})</span></button><button class="fc${lwhich==="applied"?" on":""}" data-w="applied">Applied<span>(${T.applied??0})</span></button><span class="gap"></span><button class="fc${lall?"":" on"}" data-all="0">5 at a time</button><button class="fc${lall?" on":""}" data-all="1">Show all</button></div>${lwhich==="todo"?`<div class="frow"><b>Sort</b>${LSORTS.map(([k,l])=>`<button class="fc${lsort===k?" on":""}" data-ls="${k}" title="${k==="order"?"The order jobs.csv's Apply Rank uses (what the Resume Builder sorts by)":""}">${l}</button>`).join("")}</div>`:""}${chips}<div class="frow"><b>Search</b><input id="lq" placeholder="company, title, place or notes" value="${esc(lq)}"></div></div>`;
 $("#nudge").innerHTML="";const B=$("#lbox");
 B.querySelectorAll("[data-w]").forEach(b=>b.onclick=()=>{lwhich=b.dataset.w;page=0;loadList()});
+B.querySelectorAll("[data-ls]").forEach(b=>b.onclick=()=>{lsort=b.dataset.ls;store.set("jt_lsort",lsort);page=0;loadList()});
 B.querySelectorAll("[data-all]").forEach(b=>b.onclick=()=>{lall=b.dataset.all==="1";store.set("jt_lall",lall);page=0;loadList()});
 B.querySelectorAll("[data-lf]").forEach(b=>b.onclick=()=>{const k=b.dataset.lf,v=b.dataset.v;const s=new Set(lf[k]||[]);s.has(v)?s.delete(v):s.add(v);lf[k]=[...s];page=0;loadList()});
 let tmr;$("#lq").oninput=e=>{clearTimeout(tmr);tmr=setTimeout(()=>{lq=e.target.value.trim();page=0;loadList().then(()=>{const i=$("#lq");if(i){i.focus();i.setSelectionRange(i.value.length,i.value.length)}})},350)}}
 function rmBox(){return `<span class="reasons" data-kind="remove"><button data-l="remove!">Not interested</button><button data-l="closed">Job closed</button><button data-l="cancel">Cancel</button></span>`}
 function lbtns(j){if(lwhich==="applied")return `${j.status==="Applied"?`<button data-l="unapply" title="Marked applied by mistake? Move it back to To apply">Not applied</button>`:`<span class="g">${esc(j.status||"")}</span>`}<button data-l="copy">Copy posting</button>`;
 return `<button class="star${j.top?" on":""}" data-l="${j.top?"unstar":"star"}" title="${j.top?"Make it a regular job again":"Move it to the top of My list"}">${j.top?"Not a top pick":"&#9733; Top pick"}</button><button class="add" data-l="applied">Applied</button><button class="skip" data-l="remove">Remove</button><button data-l="copy" title="Copy the full posting, to paste into ChatGPT or Claude">Copy posting</button>${rmBox()}`}
+function flags(j){return (j.resume?`<span class="g rb" title="A resume was made for it in the Resume Builder, but it isn't marked Submitted there">Resume built</span>`:"")+(j.same_as?`<span class="g lcbad" title="A different posting with the same title at this company: you applied to #${esc(j.same_as)}">Same title as #${esc(j.same_as)} (applied)</span>`:"")}
 function jtitle(j){return j.link?`<a href="${esc(j.link)}" target="_blank" rel="noopener">${esc(j.title)}</a>`:esc(j.title)}
 function renderList(){const L=$("#list"),N=$("#nav");if(!data.jobs.length){L.innerHTML=`<p class="help">${lwhich==="applied"?"No applied jobs here yet.":(data.totals.todo?"No jobs with these filters.":"Nothing on My list yet. Add jobs from New matches, or with + Add a job.")}</p>`;N.innerHTML="";return}
-if(lall){L.innerHTML=`<table class="ltab"><thead><tr><th></th><th>Company</th><th>Job</th><th>Fit</th><th>Tier</th><th>${lwhich==="applied"?"Applied":"Posted"}</th><th></th></tr></thead><tbody>${data.jobs.map(j=>`<tr data-id="${esc(j.id)}"><td>${lwhich==="todo"?`<button class="tpb${j.top?" on":""}" data-l="${j.top?"unstar":"star"}" title="${j.top?"Top pick (click to make it a regular job)":"Make it a top pick"}">${j.top?"&#9733;":"&#9734;"}</button>`:""}</td><td>${esc(j.company)}</td><td>${jtitle(j)}<div class="sub">${esc(j.location||"")}${j.pay?" · "+esc(j.pay):""}</div></td><td>${j.fit??"?"}</td><td>${esc(j.tier)}</td><td>${esc(lwhich==="applied"?(j.applied||""):(j.posted||"?"))}</td><td class="rb">${lwhich==="applied"?(j.status==="Applied"?`<button data-l="unapply">Not applied</button>`:`<span class="sub">${esc(j.status||"")}</span> `):`<button data-l="applied">Applied</button><button data-l="remove">Remove</button>${rmBox()}`}<button data-l="copy">Copy</button></td></tr>`).join("")}</tbody></table>`;
+if(lall){L.innerHTML=`<table class="ltab"><thead><tr><th></th><th>Company</th><th>Job</th><th>Fit</th><th>Tier</th><th>${lwhich==="applied"?"Applied":(lsort==="added"?"Added":"Posted")}</th><th></th></tr></thead><tbody>${data.jobs.map(j=>`<tr data-id="${esc(j.id)}"><td>${lwhich==="todo"?`<button class="tpb${j.top?" on":""}" data-l="${j.top?"unstar":"star"}" title="${j.top?"Top pick (click to make it a regular job)":"Make it a top pick"}">${j.top?"&#9733;":"&#9734;"}</button>`:""}</td><td>${esc(j.company)}</td><td>${jtitle(j)}<div class="sub">${esc(j.location||"")}${j.pay?" · "+esc(j.pay):""} ${flags(j)}</div></td><td>${j.fit??"?"}</td><td>${esc(j.tier)}</td><td>${esc(lwhich==="applied"?(j.applied||""):(lsort==="added"?(j.added||"?"):(j.posted||"?")))}</td><td class="rb">${lwhich==="applied"?(j.status==="Applied"?`<button data-l="unapply">Not applied</button>`:`<span class="sub">${esc(j.status||"")}</span> `):`<button data-l="applied">Applied</button><button data-l="remove">Remove</button>${rmBox()}`}<button data-l="copy">Copy</button></td></tr>`).join("")}</tbody></table>`;
 N.innerHTML=`<span>${data.total} job(s)</span>`;return}
-L.innerHTML=data.jobs.map(j=>`<div class="card" data-id="${esc(j.id)}"><div class="top">${j.top?`<span class="g tp">&#9733; Top pick</span>`:""}<span class="co">${esc(j.company)}</span><span class="g ${esc(j.group)}">${esc(j.group)}</span>${j.role?`<span class="g">${esc(j.role)}</span>`:""}${j.link_check?`<span class="g${/^Closed|closed once/.test(j.link_check)?" lcbad":""}">Link: ${esc(j.link_check)}</span>`:""}</div>
-<div class="ti">${jtitle(j)}</div><div class="facts"><span>Fit <b>${j.fit??"?"}</b>/10</span><span>Pay <b>${esc(j.pay||"not listed")}</b></span><span>${esc(j.location||"?")} · Tier <b>${esc(j.tier)}</b></span><span>Posted <b>${j.posted?esc(j.posted)+(j.ago!=null?" ("+j.ago+"d ago)":""):"?"}</b></span>${j.deadline?`<span>Deadline <b>${esc(j.deadline)}</b></span>`:""}<span>Years <b>${esc(j.years??"not stated")}</b></span>${j.applied?`<span>Applied <b>${esc(j.applied)}</b></span>`:""}</div>
+L.innerHTML=data.jobs.map(j=>`<div class="card" data-id="${esc(j.id)}"><div class="top">${j.top?`<span class="g tp">&#9733; Top pick</span>`:""}<span class="co">${esc(j.company)}</span><span class="g ${esc(j.group)}">${esc(j.group)}</span>${j.role?`<span class="g">${esc(j.role)}</span>`:""}${j.link_check?`<span class="g${/^Closed|closed once/.test(j.link_check)?" lcbad":""}">Link: ${esc(j.link_check)}</span>`:""}${flags(j)}</div>
+<div class="ti">${jtitle(j)}</div><div class="facts"><span>Fit <b>${j.fit??"?"}</b>/10</span><span>Pay <b>${esc(j.pay||"not listed")}</b></span><span>${esc(j.location||"?")} · Tier <b>${esc(j.tier)}</b></span><span>Posted <b>${j.posted?esc(j.posted)+(j.ago!=null?" ("+j.ago+"d ago)":""):"?"}</b></span>${j.deadline?`<span>Deadline <b>${esc(j.deadline)}</b></span>`:""}<span>Years <b>${esc(j.years??"not stated")}</b></span>${j.applied?`<span>Applied <b>${esc(j.applied)}</b></span>`:""}${j.added?`<span>Added <b>${esc(j.added)}</b></span>`:""}</div>
 ${j.notes?`<div class="notes">Notes: ${esc(j.notes)}</div>`:""}${j.fit_notes?`<div class="notes">Fit: ${esc(j.fit_notes)}</div>`:""}<details><summary>Description</summary><div class="desc">${j.description?esc(j.description):"Not saved. Use the link above."}</div></details>
 <div class="btns">${lbtns(j)}</div></div>`).join("");
 const pages=Math.ceil(data.total/5);N.innerHTML=`<button class="act" id="prev" ${page?"":"disabled"}>Previous 5 (P)</button><span>${page*5+1}-${Math.min(data.total,page*5+5)} of ${data.total} jobs</span><button class="act" id="next" ${page+1<pages?"":"disabled"}>Next 5 (N)</button>`;

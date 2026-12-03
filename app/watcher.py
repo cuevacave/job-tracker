@@ -18,7 +18,9 @@ import datetime as dt
 import json
 import re
 import sys
+import threading
 import time
+from collections.abc import MutableMapping
 from urllib.parse import parse_qsl, parse_qs, urlparse
 
 import requests
@@ -32,6 +34,43 @@ STATE_PATH = APP_DIR / "watch_state.json"
 UA = ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) "
       "Chrome/129.0 Safari/537.36")
 H = {"User-Agent": UA, "Accept": "application/json, text/html;q=0.9, */*;q=0.8", "Accept-Language": "en-US,en;q=0.9"}
+
+
+class _Ctx(threading.local):
+    """What the company being read needs to know (its window, time limit...). Each company is read in its own
+    thread (several at once), so this is kept per thread."""
+    def __init__(self):
+        self.window_days, self.walk_only, self.debug_tag, self.deadline, self.sess = 14, False, None, None, None
+        self.d = {"note": {}, "board": {}, "walk": {}}
+
+
+CTX = _Ctx()
+
+
+class _ThreadDict(MutableMapping):
+    """A dict per thread: FETCH_NOTE / BOARD_SIZE / WALK_INFO belong to the company read in this thread."""
+    def __init__(self, k):
+        self.k = k
+
+    def _m(self):
+        return CTX.d[self.k]
+
+    def __getitem__(self, key):
+        return self._m()[key]
+
+    def __setitem__(self, key, v):
+        self._m()[key] = v
+
+    def __delitem__(self, key):
+        del self._m()[key]
+
+    def __iter__(self):
+        return iter(self._m())
+
+    def __len__(self):
+        return len(self._m())
+
+
 WORKDAY_PAGES = 3      # x 20 results per search term
 WORKDAY_WALK_PAGES = 60  # x 20: the whole board read newest-first, back to your scan window (1,200 postings at most)
 SEARCH_TERMS_MAX = 60  # search terms used on systems that support search (all of yours, in practice)
@@ -318,7 +357,7 @@ def fetch_workday(p, terms):
             posts = data.get("jobPostings") or []
             keep(posts)
             dates = [workday_posted(j.get("postedOn")) for j in posts]
-            old = bool(dates) and all(d is not None and (today() - d).days > WINDOW_DAYS for d in dates)
+            old = bool(dates) and all(d is not None and (today() - d).days > CTX.window_days for d in dates)
             old_pages = old_pages + 1 if old else 0
             if len(posts) < 20 or old_pages >= 2:
                 complete = True
@@ -332,7 +371,7 @@ def fetch_workday(p, terms):
         failed += 1
     # 2) keyword searches (relevance order, first 60 results each); skipped on daily scans when step 1 already
     #    reached the end of the window (they run once a week to catch jobs a board lists out of date order)
-    for term in ([] if (WALK_ONLY and complete) else [t for t in terms if t]):
+    for term in ([] if (CTX.walk_only and complete) else [t for t in terms if t]):
         if over_time("Workday"):
             return list(out.values())
         try:
@@ -543,10 +582,18 @@ def _pcsx_get(p, params):
     return r
 
 
+def _date_order(dates) -> float:
+    """Share of neighbouring postings that are newest-first (1.0 = fully in date order)."""
+    pairs = list(zip(dates, dates[1:]))
+    return sum(a >= b for a, b in pairs) / len(pairs) if pairs else 1.0
+
+
 def _eightfold_newest(p):
     """The whole board newest-first (sort_by=timestamp), back to your scan window: a few pages instead of a search per
-    keyword. Returns None if this site doesn't sort by date (then keyword searches are used)."""
-    out, old_pages, last = {}, 0, None
+    keyword. Returns None if this site doesn't sort by date (then keyword searches are used).
+    Mostly in date order (a few reposted jobs out of place, as Lockheed's since late Nov) still counts: it then reads
+    one more old page before stopping."""
+    out, old_pages, last, need_old = {}, 0, None, 2
     for page in range(EIGHTFOLD_WALK_PAGES):
         params = {"domain": p["domain"], "query": "", "location": "United States" if US_ONLY else "",
                   "start": page * 10, "sort_by": "timestamp"}
@@ -563,15 +610,25 @@ def _eightfold_newest(p):
         rows = data.get("positions") or []
         jobs = [_eightfold_job(p, j) for j in rows]
         dates = [j["posted"] for j in jobs if j.get("posted")]
-        if page == 0 and (len(dates) < max(2, len(rows) // 2) or any(b > a for a, b in zip(dates, dates[1:]))):
-            return None  # not in date order: fall back to keyword searches
+        if page == 0:
+            order = _date_order(dates)
+            try:  # what the site sent, to check the date order (app/debug, replaced each scan)
+                (DEBUG_DIR / f"{CTX.debug_tag or 'eightfold'}-order.txt").write_text(
+                    f"{today()}  {len(rows)} rows, {len(dates)} dated, {order:.0%} newest-first\n"
+                    + "\n".join(f"{j.get('posted')}  {j.get('title')}" for j in jobs))
+            except OSError:
+                pass
+            if len(dates) < max(2, len(rows) // 2) or order < 0.75:
+                return None  # not in date order: fall back to keyword searches
+            if order < 1.0:
+                need_old = 3
         for j in jobs:
             if j["id"]:
                 out.setdefault(j["id"], j)
         last = dates[-1] if dates else last
-        old = bool(dates) and all((today() - d).days > WINDOW_DAYS for d in dates)
+        old = bool(dates) and all((today() - d).days > CTX.window_days for d in dates)
         old_pages = old_pages + 1 if old else 0
-        if len(rows) < 10 or old_pages >= 2:
+        if len(rows) < 10 or old_pages >= need_old:
             break
         if over_time("Eightfold"):
             break
@@ -580,8 +637,9 @@ def _eightfold_newest(p):
 
 
 def _eightfold_pcsx(p, terms):
-    """Newer feed, 10 jobs a page: read newest-first when the site allows it; otherwise searched by keyword
-    (United States only, unless you include Outside US)."""
+    """Newer feed, 10 jobs a page: read newest-first when the site allows it; otherwise searched by keyword, each
+    search newest first (sort_by=timestamp), so the 5 pages read per keyword are the newest jobs, not the 50 best
+    word matches of any age (United States only, unless you include Outside US)."""
     try:
         newest = _eightfold_newest(p)
     except requests.HTTPError:
@@ -595,7 +653,7 @@ def _eightfold_pcsx(p, terms):
             break
         for page in range(PCSX_PAGES):
             params = {"domain": p["domain"], "query": term, "location": "United States" if US_ONLY else "",
-                      "start": page * 10}
+                      "start": page * 10, "sort_by": "timestamp"}
             r = requests.get(f"https://{p['host']}/api/pcsx/search", params=params, headers=hdr, timeout=25)
             for wait in PCSX_WAITS:
                 if r.status_code not in (405, 429):
@@ -634,10 +692,23 @@ SITE_WALK_PAGES = 40  # x ~20: the no-keyword, newest-first read back to your sc
 DEBUG_DIR = APP_DIR / "debug"
 
 
-WINDOW_DAYS = 14      # set from Settings at the start of a run
-FETCH_NOTE = {}       # system -> note about a partial read
+FETCH_NOTE = _ThreadDict("note")  # system -> note about a partial read (this company's)
+PARALLEL = 4          # companies read at the same time (each site is still read one request at a time)
+SYS_PARALLEL = {"Eightfold": 1, "Workday": 3}  # at most this many of one hiring system at once (default 2):
+# Eightfold slows down readers that ask too fast, so its companies take turns
+_SYS_SEM, _SYS_LOCK = {}, threading.Lock()
+CANCEL = threading.Event()  # Ctrl+C: the other reads stop at their next request
+
+
+def _sys_slot(sysname):
+    with _SYS_LOCK:
+        if sysname not in _SYS_SEM:
+            _SYS_SEM[sysname] = threading.Semaphore(SYS_PARALLEL.get(sysname, 2))
+        return _SYS_SEM[sysname]
+
+
 COMPANY_MINUTES = 10  # one company may take this long (healthy big boards: up to ~5.5 min on the weekly pass)
-CO_DEADLINE = None    # time.time() by which the company being read must finish (None = no limit: deep scans)
+# CTX.deadline: time.time() by which the company being read must finish (None = no limit: deep scans)
 OVERTIME_NOTE = f"(stopped after {COMPANY_MINUTES} min: kept what was read; the rest is read next scan)"
 
 
@@ -651,7 +722,7 @@ _session_request = requests.Session.request
 def _guarded_request(self, *a, **k):
     # the hard limit: once a company is past its time (plus a little for the page loops to stop by themselves),
     # no further request is made for it; requests.get/post go through here too
-    if CO_DEADLINE is not None and time.time() > CO_DEADLINE + 30:
+    if CANCEL.is_set() or (CTX.deadline is not None and time.time() > CTX.deadline + 30):
         raise OverTime()
     return _session_request(self, *a, **k)
 
@@ -691,26 +762,24 @@ def unfinished_today(tr, st=None) -> list:
 def over_time(sysname) -> bool:
     """True once the company being read has used up its time (a stuck or very slow site): the caller keeps what it
     has read and stops. Last checked then stays put, so the next scan looks back far enough to cover the rest."""
-    if CO_DEADLINE is None or time.time() < CO_DEADLINE:
+    if CTX.deadline is None or time.time() < CTX.deadline:
         return False
     FETCH_NOTE[sysname] = OVERTIME_NOTE
     return True
-WALK_INFO = {}        # system -> pages of the no-keyword newest-first list read (Apple, Google)
-WALK_ONLY = False     # True: skip the keyword searches when the newest-first read reached the end of the window
-BOARD_SIZE = {}       # system -> total postings on the company's board, when the site says
-_SESS = None
+WALK_INFO = _ThreadDict("walk")    # system -> pages of the no-keyword newest-first list read (Apple, Google)
+# CTX.walk_only: True = skip the keyword searches when the newest-first read reached the end of the window
+BOARD_SIZE = _ThreadDict("board")  # system -> total postings on the company's board, when the site says
 
 
 def site_get(url, params):
     """Apple/Google search page: a browser-style session, a generous wait and one retry."""
-    global _SESS
-    if _SESS is None:
-        _SESS = requests.Session()
-        _SESS.headers.update({**H, "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"})
+    if CTX.sess is None:  # one per thread: companies read at the same time don't share cookies
+        CTX.sess = requests.Session()
+        CTX.sess.headers.update({**H, "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"})
     last = None
     for attempt in range(2):
         try:
-            r = _SESS.get(url, params=params, timeout=(10, 45))
+            r = CTX.sess.get(url, params=params, timeout=(10, 45))
             if r.status_code in (429, 503) and attempt == 0:
                 time.sleep(8)
                 continue
@@ -736,7 +805,7 @@ def _search_site(sysname, url, qkey, base_params, parser, terms):
             new = [j for j in posts if j["id"] not in out]
             out.update({j["id"]: j for j in new})
             dated = [j["posted"] for j in posts if j.get("posted")]
-            if len(posts) < 15 or not new or (dated and all((today() - d).days > WINDOW_DAYS for d in dated)):
+            if len(posts) < 15 or not new or (dated and all((today() - d).days > CTX.window_days for d in dated)):
                 complete = True
                 break
             time.sleep(0.6)
@@ -744,7 +813,7 @@ def _search_site(sysname, url, qkey, base_params, parser, terms):
         raise
     except Exception:
         failed.append("(newest-first list)")
-    for term in ([] if (WALK_ONLY and complete) else [t for t in (terms or []) if t]):
+    for term in ([] if (CTX.walk_only and complete) else [t for t in (terms or []) if t]):
         try:
             for page in range(1, SITE_PAGES + 1):
                 r = site_get(url, {**base_params, qkey: term, "page": page})
@@ -754,7 +823,7 @@ def _search_site(sysname, url, qkey, base_params, parser, terms):
                 new = [j for j in posts if j["id"] not in out]
                 out.update({j["id"]: j for j in new})
                 dated = [j["posted"] for j in posts if j.get("posted")]
-                if len(posts) < 15 or not new or (dated and (today() - min(dated)).days > WINDOW_DAYS):
+                if len(posts) < 15 or not new or (dated and (today() - min(dated)).days > CTX.window_days):
                     break
                 time.sleep(0.6)
             streak = 0
@@ -779,7 +848,7 @@ def _search_site(sysname, url, qkey, base_params, parser, terms):
 def _save_debug(name, html):
     try:
         DEBUG_DIR.mkdir(exist_ok=True)
-        (DEBUG_DIR / f"{DEBUG_TAG or name}.html").write_text(html)
+        (DEBUG_DIR / f"{CTX.debug_tag or name}.html").write_text(html)
     except Exception:
         pass
 
@@ -983,7 +1052,7 @@ def _paged(sysname, terms, fetch_page, per_page, max_pages=4):
             new = [j for j in posts if j["id"] not in out]
             out.update({j["id"]: j for j in new})
             dated = [j["posted"] for j in posts if j.get("posted")]
-            if len(posts) < per_page * 0.8 or not new or (dated and (today() - min(dated)).days > WINDOW_DAYS):
+            if len(posts) < per_page * 0.8 or not new or (dated and (today() - min(dated)).days > CTX.window_days):
                 break
             time.sleep(0.3)
     return list(out.values())
@@ -1145,7 +1214,7 @@ def fetch_jibe(p, terms):
             out.append(_p(slug, j.get("title"), loc, f"https://{p['host']}/jobs/{slug}?lang=en-us",
                           _date_any(str(j.get("posted_date") or "")[:10]), {"_desc": desc}))
         dates = [x["posted"] for x in out[-len(rows):] if x.get("posted")] if rows else []
-        if len(rows) < 100 or (dates and all((today() - d).days > WINDOW_DAYS for d in dates)):
+        if len(rows) < 100 or (dates and all((today() - d).days > CTX.window_days for d in dates)):
             break
         time.sleep(0.4)
     return out
@@ -1171,7 +1240,7 @@ def fetch_amazon(p, terms):
                           "https://www.amazon.jobs" + str(j.get("job_path") or ""), _date_any(j.get("posted_date")),
                           {"_desc": desc}))
         dates = [x["posted"] for x in out[-len(rows):] if x.get("posted")] if rows else []
-        if len(rows) < 100 or (dates and all((today() - d).days > WINDOW_DAYS for d in dates)):
+        if len(rows) < 100 or (dates and all((today() - d).days > CTX.window_days for d in dates)):
             break
         time.sleep(0.4)
     return out
@@ -1547,7 +1616,6 @@ KEYWORD_PASS_DAYS = 7  # Workday/Apple/Google: keyword searches on top of the ne
 HTML_SYSTEMS = {"Apple", "Google", "SuccessFactors", "Phenom", "iCIMS", "Paylocity", "Oracle", "BambooHR", "Rippling",
                 "JazzHR", "ApplicantStack", "Daedalus",
                 "Breezy", "Arup"}
-DEBUG_TAG = None
 
 
 def window_for(w, s):
@@ -1644,6 +1712,25 @@ def _load_desc_cache() -> dict:
         return {}
     cut = (today() - dt.timedelta(days=DESC_KEEP_DAYS)).isoformat()
     return {k: v for k, v in data.items() if isinstance(v, dict) and v.get("d", "") >= cut}
+
+
+FILTERED_KEEP_DAYS = 14
+ADDED_KEEP_DAYS = 7
+
+
+def prune_desc_cache(rows: list):
+    """The saved descriptions are only needed for jobs still on New Matches (added jobs keep theirs in the tracker):
+    drop the rest, except ones read in the last 3 days."""
+    from common import link_identity
+    keep = {link_identity(str(r.get("link") or "")) for r in rows if r.get("link")}
+    for r in rows:
+        for l in re.findall(r"https?://\S+", str(r.get("copies") or "")):
+            keep.add(link_identity(l))
+    cut = (today() - dt.timedelta(days=3)).isoformat()
+    cache = _load_desc_cache()
+    kept = {k: v for k, v in cache.items() if link_identity(k) in keep or v.get("d", "") >= cut}
+    if len(kept) < len(cache):
+        _save_desc_cache(kept)
 
 
 def _save_desc_cache(cache: dict):
@@ -1811,7 +1898,6 @@ def run(tr, interactive=True, priorities=None, area=None, deep=None, resume=Fals
     resume = only the companies today's earlier runs couldn't read (the automatic scan's hourly retries).
     area = part of an area name (e.g. 'boston'): only matches there are listed.
     deep = part of a company name: scan just that company (even if paused) for every open matching job, any age."""
-    global WINDOW_DAYS, DEBUG_TAG, WALK_ONLY, CO_DEADLINE
     import sheets
     s = tr.s
     wl = sheets.read_watchlist(tr.wb)
@@ -1862,14 +1948,11 @@ def run(tr, interactive=True, priorities=None, area=None, deep=None, resume=Fals
             left = set(unfinished_today(tr, st))
             active = [w for w in active if (w.get("company") or w["url"]) in left]
             print(f"  Finishing today's scan: {len(active)} compan{'ies' if len(active) != 1 else 'y'} still to read.")
-    # a company that fails for a moment (timeout, dropped connection) is tried once more at the end of the run
-    queue, later, retried = list(active), [], set()
-    while queue or later:
-        if not queue:
-            print(f"\n  Trying {len(later)} compan{'ies' if len(later) != 1 else 'y'} again after a short pause...")
-            time.sleep(RETRY_PAUSE)
-            queue, later = later, []
-        w = queue.pop(0)
+    # Several companies are read at once (each in its own thread, see PARALLEL); everything else (matching, your
+    # tracker, the state file) happens here, one company at a time, as each finishes. A company that fails for a
+    # moment (timeout, dropped connection) is tried once more after the others.
+    def prep(w):
+        """Which system, which window, which keywords: everything the read needs. None = can't be read."""
         if not re.match(r"https?://", w["url"], re.I):
             w["url"] = "https://" + w["url"].lstrip("/")  # e.g. jobs.arup.com/... typed without https://
         name = w.get("company") or w["url"]
@@ -1892,7 +1975,7 @@ def run(tr, interactive=True, priorities=None, area=None, deep=None, resume=Fals
                 _tried(st, name, done=True)  # nothing to retry today
             w["result"], w["system"] = f"Not supported: {note}. Open one of its jobs, click Apply, and try that page's link (see README > Supported job sites).", "?"
             print(f"  {name}: {w['result']}")
-            continue
+            return None
         w["system"] = sysname
         window, gap_note = window_for(w, s)
         company_key = f"{sysname}:{json.dumps(params, sort_keys=True)}"
@@ -1900,29 +1983,49 @@ def run(tr, interactive=True, priorities=None, area=None, deep=None, resume=Fals
         kw_last = _iso(co_prev.get("kw_pass") or "")
         kw_due = sysname not in ("Workday", "Apple", "Google") or not isinstance(kw_last, dt.date) or \
             (today() - kw_last).days >= KEYWORD_PASS_DAYS
-        WALK_ONLY = not kw_due and not deep
+        walk_only = not kw_due and not deep
         if kw_due and window is not None and sysname in ("Workday", "Apple", "Google"):
             window = max(window, int(num(s.get("watch_days"), 14)))  # the weekly keyword pass looks back the full window
         if deep:
             window, gap_note = None, " (deep scan: every open matching job, any age)"
-        WINDOW_DAYS = window if window is not None else 3650
-        DEBUG_TAG = f"{sysname.lower()}-{re.sub(r'[^a-z0-9]+', '-', str(name).lower()).strip('-')}"
         extra, only = parse_keywords(w.get("keywords"))
         search = [t.strip("\"“”'") for t in extra] if (only and extra) else \
             (all_terms if sysname == "Workday" else terms) + [t.strip("\"“”'") for t in extra]
-        t0 = time.time()
-        CO_DEADLINE = None if deep else t0 + COMPANY_MINUTES * 60
-        BOARD_SIZE.clear()
-        FETCH_NOTE.clear()  # a partial read belongs to this company only
-        try:
-            posts = FETCH[sysname](params, search)
-        except Exception as e:
+        return {"w": w, "name": name, "sysname": sysname, "params": params, "window": window, "gap_note": gap_note,
+                "company_key": company_key, "walk_only": walk_only, "extra": extra, "only": only, "search": search,
+                "debug_tag": f"{sysname.lower()}-{re.sub(r'[^a-z0-9]+', '-', str(name).lower()).strip('-')}"}
+
+    def read(spec):
+        """In a worker thread: read one company's postings (the slow part: the job site)."""
+        with _sys_slot(spec["sysname"]):
+            CTX.window_days = spec["window"] if spec["window"] is not None else 3650
+            CTX.walk_only, CTX.debug_tag = spec["walk_only"], spec["debug_tag"]
+            CTX.d = {"note": {}, "board": {}, "walk": {}}  # a partial read belongs to this company only
+            t0 = time.time()
+            CTX.deadline = None if deep else t0 + COMPANY_MINUTES * 60
+            try:
+                posts, err = FETCH[spec["sysname"]](spec["params"], spec["search"]), None
+            except Exception as e:  # noqa: BLE001 - reported per company below
+                posts, err = None, e
+            finally:
+                CTX.deadline = None
+            return {"posts": posts, "err": err, "note": dict(CTX.d["note"]), "board": dict(CTX.d["board"]),
+                    "t0": t0, "secs": time.time() - t0}
+
+    def finish(spec, res, retry_ok):
+        """Back in the main thread: what the read found -> possible matches. Returns True to try it again later."""
+        w, name, sysname, window, gap_note = spec["w"], spec["name"], spec["sysname"], spec["window"], spec["gap_note"]
+        company_key, extra, only, debug_tag = spec["company_key"], spec["extra"], spec["only"], spec["debug_tag"]
+        posts, e, notes, sizes = res["posts"], res["err"], res["note"], res["board"]
+        if e is not None:
+            if CANCEL.is_set():
+                return False
             if not deep:
                 _tried(st, name)
             if sysname in HTML_SYSTEMS and getattr(getattr(e, "response", None), "status_code", 0) in (403, 429):
                 w["result"] = f"{sysname} blocked the check for now (too many requests?); try again later"
                 print(f"  {name} ({sysname}): {w['result']}")
-                continue
+                return False
             if isinstance(e, OverTime):
                 w["result"] = (f"took over {COMPANY_MINUTES} min without finishing (a stuck site, or the Mac asleep); "
                                f"try again later")
@@ -1931,18 +2034,16 @@ def run(tr, interactive=True, priorities=None, area=None, deep=None, resume=Fals
             elif isinstance(e, NotJobData):
                 w["result"] = (f"{sysname} sent a web page instead of job data (usually maintenance or a temporary "
                                f"block); try again in a few hours. If it keeps happening, report it with the file "
-                               f"app/debug/{DEBUG_TAG}.html")
+                               f"app/debug/{debug_tag}.html")
             else:
                 w["result"] = f"Error reading the job feed ({type(e).__name__}); try again later"
             transient = isinstance(e, (Timeout, NetError, OverTime, requests.exceptions.ChunkedEncodingError,
                                        requests.exceptions.ReadTimeout))
-            if transient and not deep and id(w) not in retried:
-                retried.add(id(w))
-                later.append(w)
+            if transient and not deep and retry_ok:
                 print(f"  {name} ({sysname}): {w['result'].split(';')[0]} - will try again at the end")
-                continue
+                return True
             print(f"  {name} ({sysname}): {w['result']}")
-            continue
+            return False
         if not deep:
             _tried(st, name, done=True)
         w["where"] = where_summary(posts, geo_cfg) or w.get("where")
@@ -1951,23 +2052,23 @@ def run(tr, interactive=True, priorities=None, area=None, deep=None, resume=Fals
         # (Workday, Eightfold, SuccessFactors...) only show search results, so an unknown size counts as big.
         whole_list = sysname in ("Greenhouse", "Lever", "Ashby", "BambooHR", "Rippling", "Breezy", "Paylocity", "Arup",
                                  "Jibe", "JazzHR", "ApplicantStack", "Daedalus")
-        board = BOARD_SIZE.get(sysname) or (len(posts) if whole_list else small + 1)
-        if sysname in FETCH_NOTE:
+        board = sizes.get(sysname) or (len(posts) if whole_list else small + 1)
+        if sysname in notes:
             board = small + 1  # a partial read can't show a company is small
         if first_scan and small and board <= small and not deep:
             window = None  # small company, first look: every matching job that's still open
             gap_note = " (first scan: small company, so every open matching job was checked, however old)"
         co = st["co"].setdefault(company_key, {"first": today().isoformat(), "last_match": None})
-        if not WALK_ONLY and sysname in ("Workday", "Apple", "Google") and FETCH_NOTE.get(sysname) != OVERTIME_NOTE:
+        if not spec["walk_only"] and sysname in ("Workday", "Apple", "Google") and notes.get(sysname) != OVERTIME_NOTE:
             co["kw_pass"] = today().isoformat()  # (cut short by the time limit: the weekly searches run again next scan)
         new = 0
         if not posts and sysname in HTML_SYSTEMS:
-            dbg = DEBUG_DIR / f"{DEBUG_TAG}.html"
+            dbg = DEBUG_DIR / f"{debug_tag}.html"
             w["result"] = (f"0 postings read: the page may not be in the expected format. Report it (README > Contributing) with the file "
                            f"app/debug/{dbg.name}" if dbg.exists() else "0 postings read (no open jobs, or the page "
                            "format changed)")
             print(f"  {name} ({sysname}): {w['result']}")
-            continue
+            return False
         for pj in posts:
             key = f"{company_key}|{pj['id']}"
             log = [name, pj["title"], pj["location"], pj.get("posted"), "", pj["link"]]
@@ -2014,19 +2115,40 @@ def run(tr, interactive=True, priorities=None, area=None, deep=None, resume=Fals
                                   "link": pj["link"], "action": None, "source": sysname, "key": key}})
             new += 1
         comp = {"w": w, "co": co, "posts": len(posts), "kept": 0, "kinds": {},
-                "note": (f" {FETCH_NOTE[sysname]}" if sysname in FETCH_NOTE else "") + gap_note}
+                "note": (f" {notes[sysname]}" if sysname in notes else "") + gap_note}
         for c in cands[len(cands) - new:]:
             c["comp"] = comp  # one shared record per company
         companies.append(comp)
-        if sysname in FETCH_NOTE:
-            partial.append(f"{name}: {FETCH_NOTE[sysname].strip('()')}")
+        if sysname in notes:
+            partial.append(f"{name}: {notes[sysname].strip('()')}")
         st["first_run_done"][company_key] = today().isoformat()
-        if FETCH_NOTE.get(sysname) != OVERTIME_NOTE:  # cut short: Last checked stays, so the next window covers the rest
+        if notes.get(sysname) != OVERTIME_NOTE:  # cut short: Last checked stays, so the next window covers the rest
             w["checked"] = today()
         print(f"  {name} ({sysname}): {len(posts)} postings scanned, {new} possible match{'es' if new != 1 else ''}"
-              f"{comp['note']}  [{time.time() - t0:.0f}s]")
+              f"{comp['note']}  [{res['secs']:.0f}s]")
+        return False
 
-    CO_DEADLINE = None  # the per-company time limit is over: description checks and link checks have their own timeouts
+    from concurrent.futures import ThreadPoolExecutor, as_completed
+    CANCEL.clear()
+    todo, first_round = list(active), True
+    while todo:
+        specs = [x for x in (prep(w) for w in todo) if x]
+        later = []
+        ex = ThreadPoolExecutor(max_workers=max(1, PARALLEL))
+        try:
+            futs = {ex.submit(read, sp): sp for sp in specs}
+            for f in as_completed(futs):
+                if finish(futs[f], f.result(), first_round):
+                    later.append(futs[f]["w"])
+        except KeyboardInterrupt:
+            CANCEL.set()  # stop the other reads at their next request
+            ex.shutdown(wait=True, cancel_futures=True)
+            raise
+        ex.shutdown(wait=True)
+        todo, first_round = later, False
+        if todo:
+            print(f"\n  Trying {len(todo)} compan{'ies' if len(todo) != 1 else 'y'} again after a short pause...")
+            time.sleep(RETRY_PAUSE)
     # pass 2: read the descriptions of the possible matches only, then check experience / degree / required skills
     show_filtered = str(s.get("watch_show_filtered") or "Yes").strip().lower().startswith("y")
     filtered = []
@@ -2078,6 +2200,15 @@ def run(tr, interactive=True, priorities=None, area=None, deep=None, resume=Fals
     keep_days = 30
     old = [r for r in nm if r.get("found") and (today() - to_date(r["found"])).days <= keep_days
            and str(r.get("action") or "").lower() not in ("dismiss", "dismissed")]
+    # to save space: filtered-out rows you never touched are kept 14 days (the Filtered out tab), rows already added
+    # to your tracker 7 days (the job itself is on To Apply / Applied), then dropped
+    age = lambda r: (today() - to_date(r["found"])).days  # noqa: E731
+    stale = [r for r in old if (r.get("filtered") and not r.get("action") and age(r) > FILTERED_KEEP_DAYS)
+             or (str(r.get("action") or "").lower() == "added" and age(r) > ADDED_KEEP_DAYS)]
+    if stale:
+        old = [r for r in old if not any(r is x for x in stale)]
+        print(f"\n  Tidied New Matches: {len(stale)} old row{'s' if len(stale) != 1 else ''} dropped (filtered out over "
+              f"{FILTERED_KEEP_DAYS} days ago, or added to your tracker over {ADDED_KEEP_DAYS} days ago).")
     rows, n_copies = merge_copies(found + old)
     rows.sort(key=nm_order)
     if n_copies:
@@ -2087,6 +2218,7 @@ def run(tr, interactive=True, priorities=None, area=None, deep=None, resume=Fals
     fill_columns(tr, rows)
     sheets.write_new_matches(tr.wb, rows, n_new=sum(1 for r in found if not r.get("filtered")))
     save_state(st)
+    prune_desc_cache(rows)
     return found
 
 
