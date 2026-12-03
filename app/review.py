@@ -43,7 +43,8 @@ DEC_COLS = ["Date", "Time", "Decision", "Reason", "Company", "Title", "Location"
 SETTING_KEYS = {"apply_referral": "Apply: referral companies", "apply_top": "Apply: top companies",
                 "apply_fit_min": "Apply: fit threshold", "review_watch_outs": "Review: watch-out words",
                 "review_skip_reasons": "Review: skip reasons",
-                "review_interest_reasons": "Review: interesting reasons"}
+                "review_interest_reasons": "Review: interesting reasons",
+                "review_no_relo": "Review: no-relocation wording", "review_clearance": "Review: security-clearance wording"}
 FACETS = ("found", "tier", "prio", "grp", "yrs", "age", "role", "pay")
 LATER = set()            # row keys put off during this session (shown last)
 LOCK = threading.Lock()  # one change at a time
@@ -132,6 +133,23 @@ def _watch_hits(text: str, words: list) -> list:
     for w in words:
         if re.search(r"(?<![\w])" + re.escape(w) + r"(?![\w])", text, re.I):
             out.append(w)
+    return out
+
+
+FLAG_SETTINGS = (("review_no_relo", "no relocation help"), ("review_clearance", "security clearance"))
+
+
+def job_flags(desc: str, s: dict) -> list:
+    """[(label, the sentence that says it)]: 'no relocation help', 'security clearance'. Labels only, never a filter."""
+    out = []
+    for key, label in FLAG_SETTINGS:
+        for w in [x.strip() for x in str(s.get(key) or "").split(",") if x.strip()]:
+            m = re.search(r"(?<![\w])" + re.escape(w) + r"(?![\w])", desc or "", re.I)
+            if m:
+                a = max((desc.rfind(c, 0, m.start()) for c in ".\n"), default=-1) + 1
+                e = min([x for x in (desc.find(c, m.end()) for c in ".\n") if x != -1] or [len(desc)])
+                out.append((label, desc[a:e + 1].strip()[:300]))
+                break
     return out
 
 
@@ -282,8 +300,7 @@ def card_json(g: list, s: dict) -> dict:
         "posted": posted.isoformat() if isinstance(posted, dt.date) else None, "ago": _days_ago(posted),
         "track": first.get("track"), "role": first.get("role_type"),
         "watch": _watch_hits(f"{first.get('title')}\n{desc}", words),
-        "flags": (["no relocation help"] if _watch_hits(desc, [w.strip() for w in str(s.get("review_no_relo") or "")
-                                                              .split(",") if w.strip()]) else []),
+        "flags": [f[0] for f in job_flags(desc, s)], "flag_tips": [f[1] for f in job_flags(desc, s)],
         "description": desc, "reason": first.get("_reason"), "when": first.get("_when"),
         "tier": card_attrs(g)["tier"], "prio": first.get("co_priority"),
         "found": (lambda d: d.isoformat() if d else None)(max((d for d in (_found(r) for r in g) if d), default=None)),
@@ -425,7 +442,8 @@ def job_json(j: dict, rules, lc_state, full: bool) -> dict:
            "resume": bool(j.get("resume")) and j.get("applied") != "Yes",
            "same_as": None if j.get("applied") == "Yes" else
            (_same_title_applied().get((_norm(j.get("company")), _norm(j.get("title")))) or None),
-           "notes": re.sub(r"^\s*\u2605\s*", "", str(j.get("notes") or "")).strip()}
+           "notes": re.sub(r"^\s*\u2605\s*", "", str(j.get("notes") or "")).strip(),
+           "labels": [list(f) for f in job_flags(str(j.get("description") or ""), _VIEW.get("s") or {})]}
     if full:
         out["description"] = str(j.get("description") or "")
     return out
@@ -965,7 +983,7 @@ L.innerHTML=data.cards.map((c,i)=>{const multi=c.rows.length>1;const locs=c.rows
 const act=(tab==="skipped"||tab==="interesting")?`<button class="add" data-a="restore">Bring back</button>`:`<button class="add" data-a="add">Add<kbd>A</kbd></button><button class="star" data-a="star" title="Add it as a top pick: it goes to the top of My list">&#9733; Top pick<kbd>T</kbd></button><button class="skip" data-a="skip">Skip<kbd>S</kbd></button><button class="int" data-a="interesting">Interesting<kbd>I</kbd></button><button data-a="later">Later<kbd>L</kbd></button>${rbox("skip",reasons)}${rbox("interesting",ints)}`;
 return `<div class="card" tabindex="0" data-i="${i}"><div class="top"><span class="co">${esc(c.company)}</span><span class="g ${esc(c.group)}">${esc(c.group)}</span>${c.role?`<span class="g">${esc(c.role)}</span>`:""}${c.prio?`<span class="g">P${esc(c.prio)}</span>`:""}${c.found&&c.found===data.latest&&tab==="review"?`<span class="g new">New</span>`:""}</div>
 <div class="ti">${esc(c.title)}</div><div class="facts"><span>Years <b>${c.years??"not stated"}</b></span><span>Fit <b>${c.fit??"?"}</b>/10</span><span>Pay <b>${esc(c.pay||"not listed")}</b></span><span>Posted <b>${c.posted?esc(c.posted)+" ("+c.ago+"d ago)":"?"}</b></span><span>Found <b>${c.found?esc(c.found):"?"}</b></span>${multi?`<span><b>${c.rows.length}</b> locations</span>`:""}</div>
-${c.watch.length||c.flags.length?`<div class="watch">${c.flags.map(w=>`<span class="w f">${esc(w)}</span>`).join("")}${c.watch.map(w=>`<span class="w">${esc(w)}</span>`).join("")}</div>`:""}
+${c.watch.length||c.flags.length?`<div class="watch">${c.flags.map((w,i)=>`<span class="w f" title="${esc((c.flag_tips||[])[i]||"")}">${esc(w)}</span>`).join("")}${c.watch.map(w=>`<span class="w">${esc(w)}</span>`).join("")}</div>`:""}
 <div class="locs">${locs}</div>${c.requirements?`<div class="req">Requirements: ${esc(c.requirements)}</div>`:""}${c.filtered?`<div class="grey">Filtered out: ${esc(c.filtered)}</div>`:""}${c.reason!=null&&(tab==="skipped"||tab==="interesting")?`<div class="grey">${tab==="skipped"?"Skipped":"Saved"} ${esc(c.when)}${c.reason?": "+esc(c.reason):""}</div>`:""}
 ${c.fit_notes?`<div class="notes">Fit: ${esc(c.fit_notes)}</div>`:""}<details><summary>Description</summary><div class="desc">${c.description?mark(c.description,c.watch):"Not saved. Use the link above."}</div></details>
 <div class="btns">${act}</div></div>`}).join("");
@@ -987,10 +1005,12 @@ async function settings(){const s=await api("/api/settings");$("#nav").innerHTML
 <label>Referral companies</label><textarea id="s_ref" rows="2">${esc(s.apply_referral||"")}</textarea>
 <label>Top companies</label><textarea id="s_top" rows="4">${esc(s.apply_top||"")}</textarea><div class="hint">Comma-separated. These set each job's Group (a filter here, Apply Group in jobs.csv); they don't change the order. Every other company is Other.</div>
 <label>Watch-out words</label><textarea id="s_watch" rows="3">${esc(s.review_watch_outs||"")}</textarea><div class="hint">Highlighted on each job (never hidden).</div>
+<label>No-relocation wording</label><textarea id="s_relo" rows="2">${esc(s.review_no_relo||"")}</textarea><div class="hint">A job saying one of these is labeled "no relocation help" (never hidden).</div>
+<label>Security-clearance wording</label><textarea id="s_clear" rows="2">${esc(s.review_clearance||"")}</textarea><div class="hint">A job saying one of these is labeled "security clearance" (never hidden). Hover the label to see the sentence.</div>
 <label>Skip reasons</label><textarea id="s_reasons" rows="2">${esc(s.review_skip_reasons||"")}</textarea><div class="hint">Offered when you skip (keys 1-9). "Other" always lets you type one.</div>
 <label>Interesting reasons</label><textarea id="s_ints" rows="2">${esc(s.review_interest_reasons||"")}</textarea><div class="hint">Offered when you mark a job Interesting (key I, then 1-9).</div>
 <div class="btns"><button class="add" id="s_save">Save settings</button></div></div>`;
-$("#s_save").onclick=async()=>{const st=await api("/api/settings",{apply_referral:$("#s_ref").value,apply_top:$("#s_top").value,review_watch_outs:$("#s_watch").value,review_skip_reasons:$("#s_reasons").value,review_interest_reasons:$("#s_ints").value});pend(st);const s2=await api("/api/settings");reasons=s2.reasons||[];ints=s2.ints||[];msg("Settings recorded; they go into the workbook with your next Save.")}}
+$("#s_save").onclick=async()=>{const st=await api("/api/settings",{apply_referral:$("#s_ref").value,apply_top:$("#s_top").value,review_watch_outs:$("#s_watch").value,review_no_relo:$("#s_relo").value,review_clearance:$("#s_clear").value,review_skip_reasons:$("#s_reasons").value,review_interest_reasons:$("#s_ints").value});pend(st);const s2=await api("/api/settings");reasons=s2.reasons||[];ints=s2.ints||[];msg("Settings recorded; they go into the workbook with your next Save.")}}
 document.querySelectorAll(".tabs button").forEach(b=>b.onclick=()=>{document.querySelectorAll(".tabs button").forEach(x=>x.classList.toggle("on",x===b));tab=b.dataset.t;page=0;focus=0;load()});
 if($("#resumes"))$("#resumes").onclick=async e=>{e.preventDefault();const w=window.open("about:blank","_blank");const r=await api("/api/open-resumes",{});
 if(r.state==="running"){if(w)w.location.href=r.url;else window.open(r.url,"_blank")}else{if(w)w.close();msg(r.message)}};
@@ -1026,7 +1046,7 @@ let tmr;$("#lq").oninput=e=>{clearTimeout(tmr);tmr=setTimeout(()=>{lq=$("#lq").v
 function rmBox(){return `<span class="reasons" data-kind="remove"><button data-l="remove!">Not interested</button><button data-l="closed">Job closed</button><button data-l="cancel">Cancel</button></span>`}
 function lbtns(j){if(lwhich==="applied")return `${j.status==="Applied"?`<button data-l="unapply" title="Marked applied by mistake? Move it back to To apply">Not applied</button>`:`<span class="g">${esc(j.status||"")}</span>`}<button data-l="copy">Copy posting</button>`;
 return `<button class="star${j.top?" on":""}" data-l="${j.top?"unstar":"star"}" title="${j.top?"Make it a regular job again":"Move it to the top of My list"}">${j.top?"Not a top pick":"&#9733; Top pick"}</button><button class="add" data-l="applied">Applied</button><button class="skip" data-l="remove">Remove</button><button data-l="copy" title="Copy the full posting, to paste into ChatGPT or Claude">Copy posting</button>${rmBox()}`}
-function flags(j){return (j.resume?`<span class="g rb" title="A resume was made for it in the Resume Builder, but it isn't marked Submitted there">Resume built</span>`:"")+(j.same_as?`<span class="g lcbad" title="A different posting with the same title at this company: you applied to #${esc(j.same_as)}">Same title as #${esc(j.same_as)} (applied)</span>`:"")}
+function flags(j){return (j.labels||[]).map(f=>`<span class="g lcbad" title="${esc(f[1])}">${esc(f[0])}</span>`).join("")+(j.resume?`<span class="g rb" title="A resume was made for it in the Resume Builder, but it isn't marked Submitted there">Resume built</span>`:"")+(j.same_as?`<span class="g lcbad" title="A different posting with the same title at this company: you applied to #${esc(j.same_as)}">Same title as #${esc(j.same_as)} (applied)</span>`:"")}
 function jtitle(j){return j.link?`<a href="${esc(j.link)}" target="_blank" rel="noopener">${esc(j.title)}</a>`:esc(j.title)}
 function renderList(){const L=$("#list"),N=$("#nav");if(!data.jobs.length){L.innerHTML=`<p class="help">${lwhich==="applied"?"No applied jobs here yet.":(data.totals.todo?"No jobs with these filters.":"Nothing on My list yet. Add jobs from New matches, or with + Add a job.")}</p>`;N.innerHTML="";return}
 if(lall){L.innerHTML=`<table class="ltab"><thead><tr><th></th><th>Company</th><th>Job</th><th>Fit</th><th>Tier</th><th>${lwhich==="applied"?"Applied":(lsort==="added"?"Added":"Posted")}</th><th></th></tr></thead><tbody>${data.jobs.map(j=>`<tr data-id="${esc(j.id)}"><td>${lwhich==="todo"?`<button class="tpb${j.top?" on":""}" data-l="${j.top?"unstar":"star"}" title="${j.top?"Top pick (click to make it a regular job)":"Make it a top pick"}">${j.top?"&#9733;":"&#9734;"}</button>`:""}</td><td>${esc(j.company)}</td><td>${jtitle(j)}<div class="sub">${esc(j.location||"")}${j.pay?" · "+esc(j.pay):""} ${flags(j)}</div></td><td>${j.fit??"?"}</td><td>${esc(j.tier)}</td><td>${esc(lwhich==="applied"?(j.applied||""):(lsort==="added"?(j.added||"?"):(j.posted||"?")))}</td><td class="rb">${lwhich==="applied"?(j.status==="Applied"?`<button data-l="unapply">Not applied</button>`:`<span class="sub">${esc(j.status||"")}</span> `):`<button data-l="applied">Applied</button><button data-l="remove">Remove</button>${rmBox()}`}<button data-l="copy">Copy</button></td></tr>`).join("")}</tbody></table>`;

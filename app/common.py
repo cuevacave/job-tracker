@@ -303,6 +303,11 @@ SETTINGS = [
      "not eligible for relocation, relocation assistance is not",
      "Tagged 'no relocation help' on My Job Board (never greyed): you can apply, but you'd pay for the move.",
      True, None),
+    ("review_clearance", "Review: security-clearance wording",
+     "security clearance, secret clearance, top secret, TS/SCI, clearance is required, active clearance, "
+     "DoD clearance, obtain a clearance, obtain and maintain, clearance eligibility",
+     "Tagged 'security clearance' on My Job Board and My list (never greyed). Read the posting: it can mean an active "
+     "clearance is required, preferred, or that you must be able to get one (the company sponsors it).", True, None),
     ("review_skip_reasons", "Review: skip reasons",
      "wrong field, too senior, wrong location, pay too low, not the work I want, link broken / closed, not interested",
      "The reasons offered when you skip a job on My Job Board (keys 1-9), comma-separated. 'Other' lets you type "
