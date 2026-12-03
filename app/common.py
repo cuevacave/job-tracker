@@ -308,6 +308,13 @@ SETTINGS = [
      "DoD clearance, obtain a clearance, obtain and maintain, clearance eligibility",
      "Tagged 'security clearance' on My Job Board and My list (never greyed). Read the posting: it can mean an active "
      "clearance is required, preferred, or that you must be able to get one (the company sponsors it).", True, None),
+    ("review_clear_far", "Review: clear far jobs after (days)", 5,
+     "Tier 4 (far away) jobs you haven't decided on move to Skipped on My Job Board after this many days, reason "
+     "'No decision after N days'; Bring back puts one back. Referral companies get the longer limit below. 0 = never.",
+     True, None),
+    ("review_clear_days", "Review: clear other jobs after (days)", 20,
+     "Every other job you haven't decided on moves to Skipped after this many days. 0 = never (scans still take a "
+     "job off the board 30 days after it was found; it goes to Skipped too).", True, None),
     ("review_skip_reasons", "Review: skip reasons",
      "wrong field, too senior, wrong location, pay too low, not the work I want, link broken / closed, not interested",
      "The reasons offered when you skip a job on My Job Board (keys 1-9), comma-separated. 'Other' lets you type "

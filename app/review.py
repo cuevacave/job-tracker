@@ -44,8 +44,10 @@ SETTING_KEYS = {"apply_referral": "Apply: referral companies", "apply_top": "App
                 "apply_fit_min": "Apply: fit threshold", "review_watch_outs": "Review: watch-out words",
                 "review_skip_reasons": "Review: skip reasons",
                 "review_interest_reasons": "Review: interesting reasons",
-                "review_no_relo": "Review: no-relocation wording", "review_clearance": "Review: security-clearance wording"}
-FACETS = ("found", "tier", "prio", "grp", "yrs", "age", "role", "pay")
+                "review_no_relo": "Review: no-relocation wording", "review_clearance": "Review: security-clearance wording",
+                "review_clear_far": "Review: clear far jobs after (days)",
+                "review_clear_days": "Review: clear other jobs after (days)"}
+FACETS = ("found", "tier", "prio", "grp", "yrs", "age", "role", "pay", "why")
 LATER = set()            # row keys put off during this session (shown last)
 LOCK = threading.Lock()  # one change at a time
 _VIEW = {"mtime": None}
@@ -95,6 +97,97 @@ def read_decisions() -> list:
             return list(csv.DictReader(f))
     except OSError:
         return []
+
+
+# ------------------------------------------------------------------ clearing jobs left undecided
+CLEARED = APP / "autoclear.json"  # the day clearing started, and what each scan cleared (the board's note)
+CLEAR_WHY = "No decision after"   # start of the Skip reason: how the Skipped tab tells these from yours
+KEEP_DAYS = 30                    # scans take undecided jobs off New Matches after this many days (watcher.run)
+
+
+def _clear_state() -> dict:
+    try:
+        st = json.loads(CLEARED.read_text())
+    except (OSError, ValueError):
+        st = {}
+    st.setdefault("log", [])
+    return st
+
+
+def clear_days(s: dict) -> tuple:
+    """(days for Tier 4, days for everything else); 0 = never. Blank or unreadable = 5 and 20."""
+    out = []
+    for key, default in (("review_clear_far", 5), ("review_clear_days", 20)):
+        try:
+            out.append(max(0, int(float(str(s.get(key)).strip()))))
+        except (TypeError, ValueError):
+            out.append(default)
+    return tuple(out)
+
+
+def auto_clear(rows: list, s: dict, rules, also=(), today=None) -> int:
+    """Move jobs left undecided on New Matches to Skipped, reason 'No decision after N days', a whole card at a
+    time (same company and title = one card, as on the board): Tier 4 after review_clear_far days (5), the rest
+    after review_clear_days (20); referral companies and unclear places always get the longer limit; 0 = never.
+    Days count from the day the job was found, or from the day clearing first ran for jobs already on the board
+    then (so nothing you haven't seen goes at once). Jobs leaving the board anyway (found over 30 days ago) go to
+    Skipped too, so nothing vanishes unseen. Cleared rows are marked Dismiss (the scan then drops them, as it does
+    jobs you skip) and logged like your own skips, so Bring back works. also = rows found by this scan: a card that
+    just got a new location isn't cleared. Jobs decided on the board but not saved yet are left alone.
+    Returns the number of cards cleared."""
+    today = today or dt.date.today()
+    st = _clear_state()
+    try:
+        since = dt.date.fromisoformat(str(st.get("since"))[:10])
+    except ValueError:
+        since = today
+        st["since"] = today.isoformat()
+    far, rest = clear_days(s)
+    pend = {d["key"] for d in load_pending()["decisions"]}
+    live = [r for r in rows if not str(r.get("action") or "").strip() and not r.get("filtered") and r.get("title")
+            and r.get("key") not in pend]
+    ids = {id(r) for r in live}
+    groups = {}
+    for r in live + [r for r in also if not r.get("filtered") and r.get("title")]:
+        groups.setdefault((str(r.get("company")).lower(), _norm_title(r.get("title"))), []).append(r)
+
+    def clear(r, why):
+        log_decision("Skip", why, dict(r, apply_group=rules.group(r.get("company"), r.get("link"))))
+        r["action"] = "Dismiss"
+
+    n = 0
+    for g in groups.values():
+        fd = max((d for d in (_found(r) for r in g) if d), default=None)
+        if fd is None:
+            continue
+        tiers = [r.get("loc_tier") for r in g if isinstance(r.get("loc_tier"), (int, float))]
+        far_away = bool(tiers) and min(tiers) >= 4 and rules.group(g[0].get("company"), g[0].get("link")) != "Referral"
+        limit = far if far_away else rest
+        if limit and (today - max(fd, since)).days > limit:
+            why = f"{CLEAR_WHY} {limit} days"
+        elif (today - fd).days > KEEP_DAYS:
+            why = f"{CLEAR_WHY} {KEEP_DAYS} days"
+        else:
+            continue
+        for r in g:
+            if id(r) in ids:
+                clear(r, why)
+        n += 1
+    for r in live:  # one place of a card found over 30 days ago: the scan drops that row, so log it too
+        fd = _found(r)
+        if not r.get("action") and fd and (today - fd).days > KEEP_DAYS:
+            clear(r, f"{CLEAR_WHY} {KEEP_DAYS} days")
+            n += 1
+    if n:
+        st["log"] = (st["log"] + [{"stamp": dt.datetime.now().strftime("%Y-%m-%d %H:%M"), "n": n}])[-30:]
+    CLEARED.write_text(json.dumps(st, indent=1))
+    return n
+
+
+def recent_clears(days: int = 14) -> list:
+    """What clearing moved to Skipped lately: [{'stamp': 'YYYY-MM-DD HH:MM', 'n': cards}], oldest first."""
+    cut = (dt.date.today() - dt.timedelta(days=days)).isoformat()
+    return [x for x in _clear_state()["log"] if str(x.get("stamp")) >= cut]
 
 
 # ------------------------------------------------------------------ what's on New Matches
@@ -188,7 +281,8 @@ def card_attrs(g: list, latest=None) -> dict:
     return {"found": found, "tier": str(int(min(tiers))) if tiers else "u", "prio": pr, "grp": first.get("apply_group") or "Other",
             "yrs": "none" if y is None else ("0-2" if y <= 2 else "3+"),
             "age": "none" if ago is None else ("7" if ago <= 7 else "14" if ago <= 14 else "old"),
-            "role": first.get("role_type") or "Other", "pay": "listed" if first.get("pay") else "none"}
+            "role": first.get("role_type") or "Other", "pay": "listed" if first.get("pay") else "none",
+            "why": "cleared" if str(first.get("_reason") or "").startswith(CLEAR_WHY) else "me"}
 
 
 def _matches(a: dict, f: dict, skip=None) -> bool:
@@ -203,7 +297,7 @@ def apply_filters(groups: list, f: dict):
     f = f or {}
     q = str(f.get("q") or "").strip().lower()
     if q:
-        groups = [g for g in groups if q in f"{g[0].get('company')} {g[0].get('title')} "
+        groups = [g for g in groups if q in f"{g[0].get('company')} {g[0].get('title')} {g[0].get('_reason') or ''} "
                                            f"{' '.join(str(r.get('location')) for r in g)}".lower()]
     latest = max((d for g in groups for d in (_found(r) for r in g) if d), default=None)
     attrs = [card_attrs(g, latest) for g in groups]
@@ -596,10 +690,10 @@ def apply_now() -> dict:
                                         r[k] = dt.datetime.fromisoformat(str(r[k])[:10])
                                     except ValueError:
                                         r[k] = None
-                            r["found"] = dt.datetime.combine(dt.date.today(), dt.time())
                             rows.append(r)
                             by[d["key"]] = r
                         r["action"] = None
+                        r["found"] = dt.datetime.combine(dt.date.today(), dt.time())  # a fresh clock for clearing
                     elif r is not None:
                         r["action"] = "Add" if d["action"] == "Add" else "Dismiss"
                 watcher.fill_columns(tr, rows)
@@ -841,8 +935,9 @@ class Handler(BaseHTTPRequestHandler):
                     start = 0
                 part = all_cards[start:start + PAGE]
                 latest = max((d for g in all_cards for d in (_found(r) for r in g) if d), default=None)
+                far, rest = clear_days(s)
                 return self._send({**status(), "total": len(all_cards), "start": start, "wrapped": wrapped,
-                                   "counts": counts,
+                                   "counts": counts, "clears": recent_clears(), "clear_far": far, "clear_days": rest,
                                    "latest": latest.isoformat() if latest else None,
                                    "cards": [card_json(g, s) for g in part]})
             if u.path == "/api/settings":
@@ -915,11 +1010,11 @@ button.act:hover{border-color:var(--acc)}main{max-width:980px;margin:0 auto;padd
 .help{font-size:12.5px;color:var(--mut);text-align:center}.set label{display:block;font-weight:600;margin:14px 0 4px}.set textarea,.set input{width:100%;font:inherit;padding:8px;border:1px solid var(--line);border-radius:7px;background:var(--card);color:var(--fg)}
 .set .hint{font-size:13px;color:var(--mut)}a{color:var(--acc)}
 #cover{position:fixed;inset:0;background:color-mix(in srgb,var(--bg) 80%,transparent);display:none;align-items:center;justify-content:center;z-index:20;text-align:center}#cover.on{display:flex}#cover div{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:22px 28px;max-width:460px}
-#fbox{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px 14px;margin:0 0 14px}#fbox summary{color:var(--fg);font-size:14px}#fbox summary span{color:var(--mut);font-weight:400}
+#fbox,#sbox{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px 14px;margin:0 0 14px}#fbox summary{color:var(--fg);font-size:14px}#fbox summary span{color:var(--mut);font-weight:400}
 .frow{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:7px 0}.frow b{font-size:12.5px;color:var(--mut);width:70px;font-weight:600}
 .fc{font:inherit;font-size:13px;border:1px solid var(--line);background:var(--card);color:var(--fg);border-radius:999px;padding:2px 10px;cursor:pointer}.fc span{color:var(--mut);font-size:12px;margin-left:3px}
 .fc.on{background:var(--acc);border-color:var(--acc);color:#fff}.fc.on span{color:#e8f0fe}.fc.zero{opacity:.45}
-#fq{font:inherit;font-size:13px;padding:3px 9px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--fg);width:220px}
+#fq,#sq{font:inherit;font-size:13px;padding:3px 9px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--fg);width:220px}#sq{width:260px}
 .nudge{margin:0 0 12px;padding:10px 14px;border-radius:8px;background:var(--warnbg);color:var(--warn);font-size:14px}.nudge button{margin-left:8px}
 .g.new{background:#e5f4e4;color:#1e7b34;font-weight:600}
 .btns .int{border-color:#7a5af8;color:#7a5af8}.btns .star{border-color:#b7791f;color:#b7791f}.btns .star.on{background:#fdf3d8}
@@ -952,6 +1047,7 @@ let tab="review",page=0,start=0,data=null,focus=0,reasons=[],ints=[];
 const $=s=>document.querySelector(s),esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const store={get(k,d){try{const v=localStorage.getItem(k);return v?JSON.parse(v):d}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
 const MINE={tier:["1","2","u"]};
+let swhy="",sq="";  // Skipped tab: who skipped (""=all, "me", "cleared") and its search
 let filt={},sort="new",fopen=store.get("jt_fopen",true),fq="";  // the board opens on everything, newest first
 const FL={found:["Found",["latest","7","old","none"],{latest:"latest scan",7:"this week",old:"older",none:"no date"}],tier:["Tier",["1","2","u","3","4"],{u:"? (unclear)"}],prio:["Priority",null,{"-":"not on Watchlist"}],grp:["Group",["Referral","Top","Other"],{}],
 yrs:["Years",["0-2","3+","none"],{none:"not stated"}],age:["Posted",["7","14","old","none"],{"7":"this week","14":"last 2 weeks",old:"older",none:"no date"}],role:["Role",null,{}],pay:["Pay",["listed","none"],{none:"not listed"}]};
@@ -964,14 +1060,22 @@ async function save(quit){const st=await api("/api/status");if(st.excel){msg("Th
 cover(true,quit?"Saving and closing...":"Saving to the workbook...",st.adds?`Adding ${st.adds} job(s) to My list: about ${Math.max(5,st.adds*6)} seconds.`:"A few seconds.");
 const r=await api(quit?"/api/quit":"/api/apply",{});cover(false);if(quit&&!r.pending){document.body.innerHTML=`<main><h2>Saved. You can close this tab.</h2><p>${esc(r.message||"")}</p></main>`;return true}msg(r.message);return true}
 function mark(text,words){let t=esc(text);for(const w of words){const re=new RegExp("(?<![\\w])("+w.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")+")(?![\\w])","gi");t=t.replace(re,"<mark>$1</mark>")}return t}
-function query(){let q=`show=${tab}&start=${start}&sort=${sort}`;if(filtered()){for(const k in FL)if(filt[k]&&filt[k].length)q+=`&${k}=${encodeURIComponent(filt[k].join(","))}`;if(fq)q+=`&q=${encodeURIComponent(fq)}`}return q}
+function query(){let q=`show=${tab}&start=${start}&sort=${sort}`;if(filtered()){for(const k in FL)if(filt[k]&&filt[k].length)q+=`&${k}=${encodeURIComponent(filt[k].join(","))}`;if(fq)q+=`&q=${encodeURIComponent(fq)}`}else if(tab==="skipped"){if(swhy)q+=`&why=${swhy}`;if(sq)q+=`&q=${encodeURIComponent(sq)}`}return q}
 let seq=0;  // only the newest request's answer is shown (typing fast sends several)
 function keepInput(sel,fn){const o=$(sel),live=o&&document.activeElement===o?{v:o.value,s:o.selectionStart,e:o.selectionEnd}:null;fn();const n=$(sel);if(n&&live){n.value=live.v;n.focus();n.setSelectionRange(live.s,live.e)}}
-async function load(){msg("");setHelp();if(tab==="list")return loadList();if(tab==="settings"){$("#filters").innerHTML="";$("#nudge").innerHTML="";return settings()}const my=++seq;const d=await api(`/api/cards?${query()}`);if(my!==seq)return;data=d;if(data.error){msg(data.error);return}start=data.start??0;pend(data);keepInput("#fq",renderFilters);render();
+async function load(){msg("");setHelp();if(tab==="list")return loadList();if(tab==="settings"){$("#filters").innerHTML="";$("#nudge").innerHTML="";return settings()}const my=++seq;const d=await api(`/api/cards?${query()}`);if(my!==seq)return;data=d;if(data.error){msg(data.error);return}start=data.start??0;pend(data);keepInput(tab==="skipped"?"#sq":"#fq",renderFilters);render();if(tab==="review")clearNote();
 if(data.wrapped)msg("That was the end of the list. Back to the top: these are the jobs you passed with Next.")}
+function skipBar(){const c=(data.counts||{}).why||{},all=(c.me||0)+(c.cleared||0);$("#nudge").innerHTML="";
+$("#filters").innerHTML=`<div id="sbox"><div class="frow"><b>Show</b>${[["","All",all],["me","Skipped by me",c.me||0],["cleared","Cleared (no decision)",c.cleared||0]].map(([v,l,n])=>`<button class="fc${swhy===v?" on":""}" data-why="${v}">${l}<span>(${n})</span></button>`).join("")}</div><div class="frow"><b>Search</b><input id="sq" placeholder="company, title, place or reason" value="${esc(sq)}"></div></div>`;
+$("#filters").querySelectorAll("[data-why]").forEach(b=>b.onclick=()=>{swhy=b.dataset.why;refilter()});
+let t;$("#sq").oninput=()=>{clearTimeout(t);t=setTimeout(()=>{sq=$("#sq").value.trim();refilter()},350)}}
+function clearNote(){const seen=store.get("jt_clear_seen","");const c=(data.clears||[]).filter(x=>x.stamp>seen);const n=c.reduce((a,x)=>a+x.n,0);if(!n)return;const last=c[c.length-1].stamp;
+$("#nudge").insertAdjacentHTML("afterbegin",`<div class="nudge" id="cnote">${n} job${n>1?"s":""} you hadn't decided on moved to Skipped (${data.clear_far&&data.clear_days?`no decision: Tier 4 after ${data.clear_far} days, the rest after ${data.clear_days}`:"no decision in time"}). Bring back puts one back.<button class="act" id="cseen">See them</button><button class="act" id="cok">OK</button></div>`);
+$("#cseen").onclick=()=>{store.set("jt_clear_seen",last);swhy="cleared";sq="";document.querySelector('.tabs button[data-t="skipped"]').click()};
+$("#cok").onclick=()=>{store.set("jt_clear_seen",last);$("#cnote").remove()}}
 function label(k,v){const m=FL[k][2];return m[v]??(k==="prio"?"P"+v:v)}
 function summary(){const on=[sort==="new"?"newest found first":"my order"].concat(Object.keys(FL).filter(k=>filt[k]&&filt[k].length).map(k=>FL[k][0]+" "+filt[k].map(v=>label(k,v)).join(", ")));if(fq)on.push(`"${fq}"`);return on.join(" · ")+(on.length===1?" · everything":"")}
-function renderFilters(){const F=$("#filters");if(!filtered()){F.innerHTML="";$("#nudge").innerHTML="";return}const c=data.counts||{};
+function renderFilters(){const F=$("#filters");if(tab==="skipped")return skipBar();if(!filtered()){F.innerHTML="";$("#nudge").innerHTML="";return}const c=data.counts||{};
 const rows=Object.keys(FL).map(k=>{let vals=FL[k][1];const have=c[k]||{};if(!vals){vals=Object.keys(have).sort((a,b)=>k==="prio"?(a==="-")-(b==="-")||a-b:(have[b]-have[a]));}
 const sel=filt[k]||[];vals=vals.filter(v=>have[v]||sel.includes(v));if(!vals.length)return"";
 return `<div class="frow"><b>${FL[k][0]}</b>${vals.map(v=>`<button class="fc${sel.includes(v)?" on":""}${have[v]?"":" zero"}" data-f="${k}" data-v="${esc(v)}">${esc(label(k,v))}<span>(${have[v]||0})</span></button>`).join("")}</div>`}).join("");
@@ -1011,16 +1115,18 @@ function other(i){const el=document.querySelector(`.card[data-i="${i}"]`);const 
 async function choose(i,kind,r){const el=document.querySelector(`.card[data-i="${i}"]`);delete el.dataset.asking;const st=await api("/api/decide",{action:kind,keys:keysOf(i,false),reason:r});done(el,st)}
 async function done(el,st){el.classList.add("done");pend(st);const left=[...document.querySelectorAll(".card[data-i]")].filter(c=>!c.classList.contains("done"));
 if(left.length){setFocus(+left[0].dataset.i);return}focus=0;await load();window.scrollTo({top:0,behavior:"smooth"})}
+function days(v){const x=parseInt(v,10);return isNaN(x)?null:Math.max(0,x)}
 async function settings(){const s=await api("/api/settings");$("#nav").innerHTML="";$("#list").innerHTML=`<div class="card set">
 <label>Referral companies</label><textarea id="s_ref" rows="2">${esc(s.apply_referral||"")}</textarea>
 <label>Top companies</label><textarea id="s_top" rows="4">${esc(s.apply_top||"")}</textarea><div class="hint">Comma-separated. These set each job's Group (a filter here, Apply Group in jobs.csv); they don't change the order. Every other company is Other.</div>
 <label>Watch-out words</label><textarea id="s_watch" rows="3">${esc(s.review_watch_outs||"")}</textarea><div class="hint">Highlighted on each job (never hidden).</div>
 <label>No-relocation wording</label><textarea id="s_relo" rows="2">${esc(s.review_no_relo||"")}</textarea><div class="hint">A job saying one of these is labeled "no relocation help" (never hidden).</div>
 <label>Security-clearance wording</label><textarea id="s_clear" rows="2">${esc(s.review_clearance||"")}</textarea><div class="hint">A job saying one of these is labeled "security clearance" (never hidden). Hover the label to see the sentence.</div>
+<label>Clear jobs you haven't decided on</label><div>Tier 4 after <input id="s_cfar" type="number" min="0" style="width:70px" value="${esc(s.review_clear_far??5)}"> days, everything else after <input id="s_cdays" type="number" min="0" style="width:70px" value="${esc(s.review_clear_days??20)}"> days</div><div class="hint">They move to Skipped (Show: Cleared), where Bring back returns them. Referral companies always get the longer limit. 0 = never.</div>
 <label>Skip reasons</label><textarea id="s_reasons" rows="2">${esc(s.review_skip_reasons||"")}</textarea><div class="hint">Offered when you skip (keys 1-9). "Other" always lets you type one.</div>
 <label>Interesting reasons</label><textarea id="s_ints" rows="2">${esc(s.review_interest_reasons||"")}</textarea><div class="hint">Offered when you mark a job Interesting (key I, then 1-9).</div>
 <div class="btns"><button class="add" id="s_save">Save settings</button></div></div>`;
-$("#s_save").onclick=async()=>{const st=await api("/api/settings",{apply_referral:$("#s_ref").value,apply_top:$("#s_top").value,review_watch_outs:$("#s_watch").value,review_no_relo:$("#s_relo").value,review_clearance:$("#s_clear").value,review_skip_reasons:$("#s_reasons").value,review_interest_reasons:$("#s_ints").value});pend(st);const s2=await api("/api/settings");reasons=s2.reasons||[];ints=s2.ints||[];msg("Settings recorded; they go into the workbook with your next Save.")}}
+$("#s_save").onclick=async()=>{const st=await api("/api/settings",{apply_referral:$("#s_ref").value,apply_top:$("#s_top").value,review_watch_outs:$("#s_watch").value,review_no_relo:$("#s_relo").value,review_clearance:$("#s_clear").value,review_skip_reasons:$("#s_reasons").value,review_interest_reasons:$("#s_ints").value,review_clear_far:days($("#s_cfar").value),review_clear_days:days($("#s_cdays").value)});pend(st);const s2=await api("/api/settings");reasons=s2.reasons||[];ints=s2.ints||[];msg("Settings recorded; they go into the workbook with your next Save.")}}
 document.querySelectorAll(".tabs button").forEach(b=>b.onclick=()=>{document.querySelectorAll(".tabs button").forEach(x=>x.classList.toggle("on",x===b));tab=b.dataset.t;page=0;start=0;focus=0;load()});
 if($("#resumes"))$("#resumes").onclick=async e=>{e.preventDefault();const w=window.open("about:blank","_blank");const r=await api("/api/open-resumes",{});
 if(r.state==="running"){if(w)w.location.href=r.url;else window.open(r.url,"_blank")}else{if(w)w.close();msg(r.message)}};

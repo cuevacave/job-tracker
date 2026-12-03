@@ -2202,7 +2202,17 @@ def run(tr, interactive=True, priorities=None, area=None, deep=None, resume=Fals
 
     # real matches first (newest, then quick score); filtered ones below them
     found.sort(key=lambda r: (bool(r.get("filtered")), -(r["posted"] or dt.date(2000, 1, 1)).toordinal(), -r["quick"]))
-    keep_days = 30
+    # jobs left undecided too long go to Skipped (reason 'No decision after N days') instead of piling up
+    try:
+        import review
+        n_clear = review.auto_clear(nm, s, tr.apply_rules(), also=found)
+    except Exception as e:  # never let this stop a scan
+        n_clear = 0
+        print(f"\n  ! Couldn't move undecided jobs to Skipped ({type(e).__name__}: {e}).")
+    if n_clear:
+        print(f"\n  Moved {n_clear} job{'s' if n_clear != 1 else ''} you hadn't decided on to Skipped on My Job Board "
+              f"(reason 'No decision after N days'). Bring back there puts one back.")
+    keep_days = 30  # review.KEEP_DAYS: undecided jobs found longer ago leave New Matches (logged to Skipped above)
     old = [r for r in nm if r.get("found") and (today() - to_date(r["found"])).days <= keep_days
            and str(r.get("action") or "").lower() not in ("dismiss", "dismissed")]
     rows, n_copies = merge_copies(found + old)
