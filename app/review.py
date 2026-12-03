@@ -832,10 +832,17 @@ class Handler(BaseHTTPRequestHandler):
                 f = {k: set(x for x in q[k].split(",") if x) for k in FACETS if q.get(k)}
                 f["q"] = q.get("q", "")
                 s, all_cards, counts = cards(q.get("show", "review"), f, q.get("sort", "new"))
-                page = max(0, int(q.get("page", 0)))
-                part = all_cards[page * PAGE:(page + 1) * PAGE]
+                # start = the first card to show. Next 5 starts after the cards still on screen (decided cards
+                # leave the list, so a fixed page number would jump past the ones that moved up). Past the end
+                # (the last cards were just decided) it goes back to the top: the jobs passed over with Next.
+                start = max(0, int(q.get("start") or int(q.get("page") or 0) * PAGE))
+                wrapped = 0 < len(all_cards) <= start
+                if start >= len(all_cards):
+                    start = 0
+                part = all_cards[start:start + PAGE]
                 latest = max((d for g in all_cards for d in (_found(r) for r in g) if d), default=None)
-                return self._send({**status(), "total": len(all_cards), "page": page, "counts": counts,
+                return self._send({**status(), "total": len(all_cards), "start": start, "wrapped": wrapped,
+                                   "counts": counts,
                                    "latest": latest.isoformat() if latest else None,
                                    "cards": [card_json(g, s) for g in part]})
             if u.path == "/api/settings":
@@ -941,7 +948,7 @@ button.act:hover{border-color:var(--acc)}main{max-width:980px;margin:0 auto;padd
 <div class="msg" id="msg"></div><div id="filters"></div><div id="nudge"></div><div id="list"></div><div class="nav" id="nav"></div>
 <p class="help" id="help">Keys: <b>A</b> add · <b>T</b> top pick (add it to the top of My list) · <b>S</b> skip (then a number for the reason, <b>O</b> to type your own, Enter for none) · <b>I</b> interesting, for a side project (reasons the same way) · <b>L</b> later · <b>J/K</b> next/previous job · <b>E</b> description · <b>N/P</b> next/previous 5 · <b>F</b> show/hide the view options<br>Your decisions are recorded as you go and written to the workbook when you press <b>Save</b> or <b>Done</b> (or close the Terminal window).</p></main>
 <script>
-let tab="review",page=0,data=null,focus=0,reasons=[],ints=[];
+let tab="review",page=0,start=0,data=null,focus=0,reasons=[],ints=[];
 const $=s=>document.querySelector(s),esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const store={get(k,d){try{const v=localStorage.getItem(k);return v?JSON.parse(v):d}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
 const MINE={tier:["1","2","u"]};
@@ -957,10 +964,11 @@ async function save(quit){const st=await api("/api/status");if(st.excel){msg("Th
 cover(true,quit?"Saving and closing...":"Saving to the workbook...",st.adds?`Adding ${st.adds} job(s) to My list: about ${Math.max(5,st.adds*6)} seconds.`:"A few seconds.");
 const r=await api(quit?"/api/quit":"/api/apply",{});cover(false);if(quit&&!r.pending){document.body.innerHTML=`<main><h2>Saved. You can close this tab.</h2><p>${esc(r.message||"")}</p></main>`;return true}msg(r.message);return true}
 function mark(text,words){let t=esc(text);for(const w of words){const re=new RegExp("(?<![\\w])("+w.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")+")(?![\\w])","gi");t=t.replace(re,"<mark>$1</mark>")}return t}
-function query(){let q=`show=${tab}&page=${page}&sort=${sort}`;if(filtered()){for(const k in FL)if(filt[k]&&filt[k].length)q+=`&${k}=${encodeURIComponent(filt[k].join(","))}`;if(fq)q+=`&q=${encodeURIComponent(fq)}`}return q}
+function query(){let q=`show=${tab}&start=${start}&sort=${sort}`;if(filtered()){for(const k in FL)if(filt[k]&&filt[k].length)q+=`&${k}=${encodeURIComponent(filt[k].join(","))}`;if(fq)q+=`&q=${encodeURIComponent(fq)}`}return q}
 let seq=0;  // only the newest request's answer is shown (typing fast sends several)
 function keepInput(sel,fn){const o=$(sel),live=o&&document.activeElement===o?{v:o.value,s:o.selectionStart,e:o.selectionEnd}:null;fn();const n=$(sel);if(n&&live){n.value=live.v;n.focus();n.setSelectionRange(live.s,live.e)}}
-async function load(){msg("");setHelp();if(tab==="list")return loadList();if(tab==="settings"){$("#filters").innerHTML="";$("#nudge").innerHTML="";return settings()}const my=++seq;const d=await api(`/api/cards?${query()}`);if(my!==seq)return;data=d;if(data.error){msg(data.error);return}pend(data);keepInput("#fq",renderFilters);render()}
+async function load(){msg("");setHelp();if(tab==="list")return loadList();if(tab==="settings"){$("#filters").innerHTML="";$("#nudge").innerHTML="";return settings()}const my=++seq;const d=await api(`/api/cards?${query()}`);if(my!==seq)return;data=d;if(data.error){msg(data.error);return}start=data.start??0;pend(data);keepInput("#fq",renderFilters);render();
+if(data.wrapped)msg("That was the end of the list. Back to the top: these are the jobs you passed with Next.")}
 function label(k,v){const m=FL[k][2];return m[v]??(k==="prio"?"P"+v:v)}
 function summary(){const on=[sort==="new"?"newest found first":"my order"].concat(Object.keys(FL).filter(k=>filt[k]&&filt[k].length).map(k=>FL[k][0]+" "+filt[k].map(v=>label(k,v)).join(", ")));if(fq)on.push(`"${fq}"`);return on.join(" · ")+(on.length===1?" · everything":"")}
 function renderFilters(){const F=$("#filters");if(!filtered()){F.innerHTML="";$("#nudge").innerHTML="";return}const c=data.counts||{};
@@ -972,11 +980,13 @@ $("#fbox").ontoggle=()=>{fopen=$("#fbox").open;store.set("jt_fopen",fopen)};
 F.querySelectorAll(".fc[data-f]").forEach(b=>b.onclick=()=>{const k=b.dataset.f,v=b.dataset.v;const s=new Set(filt[k]||[]);s.has(v)?s.delete(v):s.add(v);filt[k]=[...s];refilter()});
 $("#fclear").onclick=()=>{filt={};sort="new";fq="";refilter()};$("#fdef").onclick=()=>{filt=JSON.parse(JSON.stringify(MINE));sort="mine";fq="";refilter()};
 F.querySelectorAll(".fc[data-s]").forEach(b=>b.onclick=()=>{sort=b.dataset.s;refilter()});
-let tmr;$("#fq").oninput=e=>{clearTimeout(tmr);tmr=setTimeout(()=>{fq=$("#fq").value.trim();page=0;focus=0;load()},350)};
+let tmr;$("#fq").oninput=e=>{clearTimeout(tmr);tmr=setTimeout(()=>{fq=$("#fq").value.trim();start=0;focus=0;load()},350)};
 const N=$("#nudge");N.innerHTML="";if(tab==="review"&&filt.tier&&filt.tier.length&&data.total<=5){const more=Object.entries(c.tier||{}).filter(([v,n])=>n&&!filt.tier.includes(v));
 if(more.length){N.innerHTML=`<div class="nudge">${data.total?`Only ${data.total} job(s) left`:"Nothing left"} in Tier ${filt.tier.map(v=>label("tier",v)).join(", ")}. ${more.map(([v,n])=>`Tier ${esc(label("tier",v))} has ${n}`).join(", ")}.<button class="act" id="more">Include them</button></div>`;
 $("#more").onclick=()=>{filt.tier=[...new Set([...filt.tier,...more.map(x=>x[0])])];refilter()}}}}
-function refilter(){page=0;focus=0;load()}
+function refilter(){start=0;focus=0;load()}
+function cardNext(){const shown=document.querySelectorAll(".card[data-i]").length,gone=document.querySelectorAll(".card[data-i].done").length;start+=shown-gone;focus=0;load()}
+function cardPrev(){start=Math.max(0,start-5);focus=0;load()}
 function rbox(kind,list){return `<span class="reasons" data-kind="${kind}">${list.map((r,j)=>`<button data-r="${esc(r)}">${j+1} ${esc(r)}</button>`).join("")}<button data-o="1">O other...</button><input placeholder="type a reason, Enter"><button data-r="">no reason</button></span>`}
 function render(){const L=$("#list");if(!data.cards.length){L.innerHTML=`<p class="help">${tab==="review"?(data.total===0&&filtered()?"Nothing left to review with these filters. New jobs arrive with the next scan.":"Nothing left to review."):"Nothing here."}</p>`;$("#nav").innerHTML="";return}
 L.innerHTML=data.cards.map((c,i)=>{const multi=c.rows.length>1;const locs=c.rows.map((r,j)=>multi?`<label><input type="checkbox" data-k="${esc(r.key)}" ${j===0?"checked":""}> ${esc(r.location)} · Tier ${esc(r.tier??"?")}${r.pay&&r.pay!==c.pay?" · "+esc(r.pay):""} · <a href="${esc(r.link)}" target="_blank">open</a></label>`:`${esc(r.location)} · Tier ${esc(r.tier??"?")} · <a href="${esc(r.link)}" target="_blank">open posting</a>`).join("");
@@ -987,11 +997,11 @@ ${c.watch.length||c.flags.length?`<div class="watch">${c.flags.map((w,i)=>`<span
 <div class="locs">${locs}</div>${c.requirements?`<div class="req">Requirements: ${esc(c.requirements)}</div>`:""}${c.filtered?`<div class="grey">Filtered out: ${esc(c.filtered)}</div>`:""}${c.reason!=null&&(tab==="skipped"||tab==="interesting")?`<div class="grey">${tab==="skipped"?"Skipped":"Saved"} ${esc(c.when)}${c.reason?": "+esc(c.reason):""}</div>`:""}
 ${c.fit_notes?`<div class="notes">Fit: ${esc(c.fit_notes)}</div>`:""}<details><summary>Description</summary><div class="desc">${c.description?mark(c.description,c.watch):"Not saved. Use the link above."}</div></details>
 <div class="btns">${act}</div></div>`}).join("");
-const pages=Math.ceil(data.total/5);$("#nav").innerHTML=`<button class="act" id="prev" ${page?"":"disabled"}>Previous 5 (P)</button><span>${page*5+1}-${Math.min(data.total,page*5+5)} of ${data.total} ${tab==="review"?"left to review":"jobs"}</span><button class="act" id="next" ${page+1<pages?"":"disabled"}>Next 5 (N)</button>`;
-$("#prev").onclick=()=>{page--;load()};$("#next").onclick=()=>{page++;load()};
-document.querySelectorAll(".card").forEach(el=>{el.onclick=e=>{setFocus(+el.dataset.i,false);const b=e.target.closest("button");if(!b)return;if(b.dataset.a)act(+el.dataset.i,b.dataset.a);if(b.dataset.o)other(+el.dataset.i);if(b.dataset.r!==undefined)choose(+el.dataset.i,b.closest(".reasons").dataset.kind,b.dataset.r)};
+$("#nav").innerHTML=`<button class="act" id="prev" ${start?"":"disabled"}>Previous 5 (P)</button><span>${start+1}-${start+data.cards.length} of ${data.total} ${tab==="review"?"left to review":"jobs"}</span><button class="act" id="next" ${start+data.cards.length<data.total?"":"disabled"}>Next 5 (N)</button>`;
+$("#prev").onclick=cardPrev;$("#next").onclick=cardNext;
+document.querySelectorAll(".card[data-i]").forEach(el=>{el.onclick=e=>{setFocus(+el.dataset.i,false);const b=e.target.closest("button");if(!b)return;if(b.dataset.a)act(+el.dataset.i,b.dataset.a);if(b.dataset.o)other(+el.dataset.i);if(b.dataset.r!==undefined)choose(+el.dataset.i,b.closest(".reasons").dataset.kind,b.dataset.r)};
 el.querySelectorAll(".reasons input").forEach(inp=>inp.onkeydown=e=>{e.stopPropagation();const kind=inp.closest(".reasons").dataset.kind;if(e.key==="Enter")choose(+el.dataset.i,kind,inp.value.trim());if(e.key==="Escape"){inp.closest(".reasons").classList.remove("other")}})});setFocus(Math.min(focus,data.cards.length-1),false)}
-function setFocus(i,scroll=true){focus=Math.max(0,i);document.querySelectorAll(".card").forEach(c=>c.classList.toggle("focus",+c.dataset.i===focus));const el=document.querySelector(`.card[data-i="${focus}"]`);if(el&&scroll)el.scrollIntoView({block:"nearest",behavior:"smooth"})}
+function setFocus(i,scroll=true){focus=Math.max(0,i);document.querySelectorAll(".card[data-i]").forEach(c=>c.classList.toggle("focus",+c.dataset.i===focus));const el=document.querySelector(`.card[data-i="${focus}"]`);if(el&&scroll)el.scrollIntoView({block:"nearest",behavior:"smooth"})}
 function keysOf(i,picked){const el=document.querySelector(`.card[data-i="${i}"]`),c=data.cards[i];if(picked&&c.rows.length>1)return[...el.querySelectorAll("input:checked")].map(x=>x.dataset.k);return c.rows.map(r=>r.key)}
 async function act(i,a){const el=document.querySelector(`.card[data-i="${i}"]`);if(!el||el.classList.contains("done"))return;
 if(a==="skip"||a==="interesting"){el.querySelectorAll(".reasons").forEach(r=>r.classList.toggle("on",r.dataset.kind===a));el.dataset.asking=a;return}
@@ -999,7 +1009,7 @@ const all=keysOf(i,false);let st;if(a==="add"||a==="star"){const pick=keysOf(i,t
 else st=await api("/api/decide",{action:a,keys:all});done(el,st)}
 function other(i){const el=document.querySelector(`.card[data-i="${i}"]`);const box=el.querySelector(`.reasons[data-kind="${el.dataset.asking||"skip"}"]`);box.classList.add("other");box.querySelector("input").focus()}
 async function choose(i,kind,r){const el=document.querySelector(`.card[data-i="${i}"]`);delete el.dataset.asking;const st=await api("/api/decide",{action:kind,keys:keysOf(i,false),reason:r});done(el,st)}
-async function done(el,st){el.classList.add("done");pend(st);const left=[...document.querySelectorAll(".card")].filter(c=>!c.classList.contains("done"));
+async function done(el,st){el.classList.add("done");pend(st);const left=[...document.querySelectorAll(".card[data-i]")].filter(c=>!c.classList.contains("done"));
 if(left.length){setFocus(+left[0].dataset.i);return}focus=0;await load();window.scrollTo({top:0,behavior:"smooth"})}
 async function settings(){const s=await api("/api/settings");$("#nav").innerHTML="";$("#list").innerHTML=`<div class="card set">
 <label>Referral companies</label><textarea id="s_ref" rows="2">${esc(s.apply_referral||"")}</textarea>
@@ -1011,7 +1021,7 @@ async function settings(){const s=await api("/api/settings");$("#nav").innerHTML
 <label>Interesting reasons</label><textarea id="s_ints" rows="2">${esc(s.review_interest_reasons||"")}</textarea><div class="hint">Offered when you mark a job Interesting (key I, then 1-9).</div>
 <div class="btns"><button class="add" id="s_save">Save settings</button></div></div>`;
 $("#s_save").onclick=async()=>{const st=await api("/api/settings",{apply_referral:$("#s_ref").value,apply_top:$("#s_top").value,review_watch_outs:$("#s_watch").value,review_no_relo:$("#s_relo").value,review_clearance:$("#s_clear").value,review_skip_reasons:$("#s_reasons").value,review_interest_reasons:$("#s_ints").value});pend(st);const s2=await api("/api/settings");reasons=s2.reasons||[];ints=s2.ints||[];msg("Settings recorded; they go into the workbook with your next Save.")}}
-document.querySelectorAll(".tabs button").forEach(b=>b.onclick=()=>{document.querySelectorAll(".tabs button").forEach(x=>x.classList.toggle("on",x===b));tab=b.dataset.t;page=0;focus=0;load()});
+document.querySelectorAll(".tabs button").forEach(b=>b.onclick=()=>{document.querySelectorAll(".tabs button").forEach(x=>x.classList.toggle("on",x===b));tab=b.dataset.t;page=0;start=0;focus=0;load()});
 if($("#resumes"))$("#resumes").onclick=async e=>{e.preventDefault();const w=window.open("about:blank","_blank");const r=await api("/api/open-resumes",{});
 if(r.state==="running"){if(w)w.location.href=r.url;else window.open(r.url,"_blank")}else{if(w)w.close();msg(r.message)}};
 $("#addjob").onclick=()=>{const b=$("#addbox");b.hidden=!b.hidden;if(!b.hidden){window.scrollTo({top:0});$("#a_url").focus()}};
@@ -1025,7 +1035,7 @@ document.addEventListener("keydown",e=>{if(tab==="list"){listKey(e);return}if(!d
 if(el&&el.dataset.asking){const kind=el.dataset.asking,list=kind==="skip"?reasons:ints;if(/^[1-9]$/.test(k)&&list[+k-1]){choose(focus,kind,list[+k-1]);e.preventDefault()}else if(k==="o"){other(focus);e.preventDefault()}else if(k==="enter"){choose(focus,kind,"");e.preventDefault()}else if(k==="escape"){delete el.dataset.asking;el.querySelectorAll(".reasons").forEach(r=>r.classList.remove("on"))}return}
 if(k==="a")act(focus,"add");else if(k==="t")act(focus,"star");else if(k==="s")act(focus,"skip");else if(k==="i")act(focus,"interesting");else if(k==="l")act(focus,"later");else if(k==="j")setFocus(Math.min(focus+1,data.cards.length-1));else if(k==="k")setFocus(focus-1);
 else if(k==="f"&&$("#fbox")){const d=$("#fbox");d.open=!d.open}
-else if(k==="e"&&el){const d=el.querySelector("details:not(#fbox)");d.open=!d.open}else if(k==="n"&&$("#next")&&!$("#next").disabled){page++;focus=0;load()}else if(k==="p"&&page){page--;focus=0;load()}});
+else if(k==="e"&&el){const d=el.querySelector("details:not(#fbox)");d.open=!d.open}else if(k==="n"&&$("#next")&&!$("#next").disabled){cardNext()}else if(k==="p"&&start){cardPrev()}});
 const HELP0=$("#help").innerHTML;
 function setHelp(){$("#help").innerHTML=tab==="list"?"My list is the To Apply tab of your tracker. <b>Sort</b>: top picks (&#9733;) then Fit, then freshest (the apply order: the same as jobs.csv's Apply Rank, what the Resume Builder goes by), referrals first, or last added. <b>Group</b> filters to Referral, Top or Other companies. <b>Top pick</b> moves a job to the top; <b>Applied</b> moves it to Applied; <b>Remove</b> takes it off (not interested, or the job closed); <b>Copy posting</b> copies the full posting to paste into ChatGPT or Claude. <b>N/P</b> next/previous 5.<br>Changes go into the workbook when you press <b>Save</b> or <b>Done</b>.":HELP0}
 const LFL={tier:["Tier",["1","2","u","3","4"],{u:"? (unclear)"}],grp:["Group",["Referral","Top","Other"],{}],role:["Role",null,{}]};
