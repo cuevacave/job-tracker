@@ -32,6 +32,12 @@ NOT_EXPERIENCE = re.compile(r"years? (?:old|of age|ago|warranty)|founded|anniver
                             r"years? (?:of|in) (?:college|university|school|coursework|study|a degree)|"
                             r"for (?:over |more than )?\d+ years,? (?:we|our|the company)|within (?:the )?(?:past|last)",
                             re.I)
+# a requirement line that starts with the years ("5–10 years mechanical design or CAD engineering for..."): experience
+# even without the word, as in a bullet list of qualifications
+LEADS_WITH_YEARS = re.compile(r"^\s*(?:at least |minimum (?:of )?)?\d{1,2}(?:\.\d)?\s*(?:\+|plus)?\s*"
+                              r"(?:(?:-|–|—|to)\s*\d{1,2}(?:\.\d)?\s*)?\+?\s*years?\b", re.I)
+# ...but not a level ladder ("8+ years → Senior Engineer"), a program's length ("2 years, four rotations") or service
+NOT_LEADING = re.compile(r"→|->|=>|\blevel \d|\brotations?\b|\bprogram\b|\bmilitary\b|\bservice\b", re.I)
 EQUIVALENT = re.compile(r"equivalent|in lieu|instead of a degree|without a degree|in place of (?:a )?degree", re.I)
 WORD_NUM = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9,
             "ten": 10, "twelve": 12, "fifteen": 15}
@@ -127,7 +133,7 @@ def years_required(desc: str, my_level: int = 1, pref_words=None):
             close(group)
             group = None
         if pref or not YEARS.search(sent) or NOT_EXPERIENCE.search(sent) or \
-                not (EXPERIENCE.search(sent) or YEARS_DOING.search(sent)):
+                not (EXPERIENCE.search(sent) or YEARS_DOING.search(sent) or (LEADS_WITH_YEARS.match(sent) and not NOT_LEADING.search(sent))):
             continue
         need, bs_need = None, None
         if my_level >= 1 and re.search(r"associate(?:'|’)?s?\s+degree|two[- ]year degree", sent, re.I) and not _degree_levels(

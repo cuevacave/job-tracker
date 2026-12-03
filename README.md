@@ -147,7 +147,7 @@ A scan lists postings that are **new**, have one of your **title keywords**, con
 - **Required skills:** phrases in **Watch: required-skill dealbreakers** (empty at first) filter a posting when they appear in a required line.
 - **Local candidates only:** a posting that only hires people who already live nearby ("only considering candidates local to position location", "must live within commuting distance") is greyed, unless the job is in your Home area. The wording is on Settings: **Watch: local-candidates-only wording**. Postings that only say they won't pay for a move are not greyed; My Job Board tags them **no relocation help**.
 - **Pay:** a posting that lists pay is filtered when the top of its range is below your **Minimum acceptable total pay** (hourly pay counts as × 2080). Postings without pay are never filtered for pay. Switch: **Watch: filter jobs whose top pay is below my minimum**.
-- **Filtered jobs** are shown **greyed** below the real matches (My Job Board: the **Filtered out** tab), with the reason and the posting's own words, once each. To save space, filtered rows you never touched are dropped after 14 days, rows already added to your tracker after 7 days, and saved descriptions are kept only for jobs still on New Matches. When you trust the filter, set **Watch: show filtered jobs on New Matches** to `No`: they're left off and listed in `app/debug/skipped.csv` instead.
+- **Filtered jobs** are shown **greyed** below the real matches (My Job Board: the **Filtered out** tab), with the reason and the posting's own words, once each. When you trust the filter, set **Watch: show filtered jobs on New Matches** to `No`: they're left off and listed in `app/debug/skipped.csv` instead.
 - **Can't read a posting?** It's kept, marked `not checked`. Descriptions are remembered for 30 days, so re-scans are fast.
 - **Add Job** runs the same check and prints a heads-up; it never blocks you.
 
@@ -279,7 +279,7 @@ After changing your keywords, background, pay target or AI model, double-click *
 - **Jobs move between tabs on their own.** Change a job's **Status** or **Applied?** cell and it moves on the next run.
 - **Columns with a lighter header are formulas** (Priority, Days Since Posted, Days Left, Est. Total Comp, Perks), so don't type in them. Fix a detail cell instead, e.g. set 401k Match to 4%, and they update instantly.
 - **The [+] above the far-right columns** opens the scoring details: each perk, the four scores, the sentence each perk came from, and the full description.
-- **Backups:** the last 10 versions of the tracker and the last 10 versions of the program files are kept in `app/backups`; older ones are deleted. Saved pages and test files in `app/debug` are deleted after 30 days (the files each scan replaces, like titles.csv, stay).
+- **Backups:** the last 15 versions of the tracker and the last 10 versions of the program files are kept in `app/backups`; older ones are deleted.
 - **Company names** are tidied when a job is added: `1000 KLA Corporation` → `KLA`, and a job on a company's own job board gets your Watchlist name for it.
 
 ## The apply order

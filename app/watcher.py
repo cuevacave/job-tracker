@@ -1714,25 +1714,6 @@ def _load_desc_cache() -> dict:
     return {k: v for k, v in data.items() if isinstance(v, dict) and v.get("d", "") >= cut}
 
 
-FILTERED_KEEP_DAYS = 14
-ADDED_KEEP_DAYS = 7
-
-
-def prune_desc_cache(rows: list):
-    """The saved descriptions are only needed for jobs still on New Matches (added jobs keep theirs in the tracker):
-    drop the rest, except ones read in the last 3 days."""
-    from common import link_identity
-    keep = {link_identity(str(r.get("link") or "")) for r in rows if r.get("link")}
-    for r in rows:
-        for l in re.findall(r"https?://\S+", str(r.get("copies") or "")):
-            keep.add(link_identity(l))
-    cut = (today() - dt.timedelta(days=3)).isoformat()
-    cache = _load_desc_cache()
-    kept = {k: v for k, v in cache.items() if link_identity(k) in keep or v.get("d", "") >= cut}
-    if len(kept) < len(cache):
-        _save_desc_cache(kept)
-
-
 def _save_desc_cache(cache: dict):
     items = sorted(cache.items(), key=lambda kv: kv[1].get("d", ""), reverse=True)[:3000]
     try:
@@ -2200,15 +2181,6 @@ def run(tr, interactive=True, priorities=None, area=None, deep=None, resume=Fals
     keep_days = 30
     old = [r for r in nm if r.get("found") and (today() - to_date(r["found"])).days <= keep_days
            and str(r.get("action") or "").lower() not in ("dismiss", "dismissed")]
-    # to save space: filtered-out rows you never touched are kept 14 days (the Filtered out tab), rows already added
-    # to your tracker 7 days (the job itself is on To Apply / Applied), then dropped
-    age = lambda r: (today() - to_date(r["found"])).days  # noqa: E731
-    stale = [r for r in old if (r.get("filtered") and not r.get("action") and age(r) > FILTERED_KEEP_DAYS)
-             or (str(r.get("action") or "").lower() == "added" and age(r) > ADDED_KEEP_DAYS)]
-    if stale:
-        old = [r for r in old if not any(r is x for x in stale)]
-        print(f"\n  Tidied New Matches: {len(stale)} old row{'s' if len(stale) != 1 else ''} dropped (filtered out over "
-              f"{FILTERED_KEEP_DAYS} days ago, or added to your tracker over {ADDED_KEEP_DAYS} days ago).")
     rows, n_copies = merge_copies(found + old)
     rows.sort(key=nm_order)
     if n_copies:
@@ -2218,7 +2190,6 @@ def run(tr, interactive=True, priorities=None, area=None, deep=None, resume=Fals
     fill_columns(tr, rows)
     sheets.write_new_matches(tr.wb, rows, n_new=sum(1 for r in found if not r.get("filtered")))
     save_state(st)
-    prune_desc_cache(rows)
     return found
 
 
