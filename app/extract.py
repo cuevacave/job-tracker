@@ -910,7 +910,9 @@ JUNK_LINE = re.compile(r"^(skip to|sign in|log ?in|sign up|apply( now| for this 
                        r"about (us|the job)|overview|show (more|less)|promoted|at a glance|meet the hiring team|"
                        r"responses managed|my network|messaging|notifications|me|for business|events|posted|easy apply|"
                        r"entry level|mid-senior|internship|full[- ]time job|over \d+|\d+ applicants|reposted|"
-                       r"\$|try premium|people you can reach|see how you compare|employees|inbox|explore)\b", re.I)
+                       r"\$|try premium|people you can reach|see how you compare|employees|inbox|explore|hiring details|"
+                       r"position summary|job summary|the company|job details|reports to|responsibilities|"
+                       r"qualifications|requirements|benefits)\b", re.I)
 ROLE_RX = re.compile(r"\b(engineers?|engineering|technician|designer|analyst|scientist|specialist|manager|intern(ship)?|"
                      r"co-?op|developer|drafter|inspector|planner|coordinator|estimator|surveyor|architect|consultant|"
                      r"EIT|supervisor|technologist|associate)\b", re.I)
@@ -947,6 +949,30 @@ def _is_location_line(l: str) -> bool:
     return st in CODES or st.lower() in STATES
 
 
+PLACE = r"[A-Z][\w .'-]{1,40},\s*(?:[A-Z]{2}|[A-Z][a-z]+(?: [A-Z][a-z]+)?)\b"
+LOC_LABELED = [
+    # Handshake 'At a glance': "Hybrid, based in Monroeville, PA" / "Onsite, based in San Francisco Bay Area, CA, or Fremont, CA"
+    re.compile(r"^(?:On-?site|In[- ]person|Hybrid|Remote)\s*,\s*based in\s+(.+)$", re.I | re.M),
+    # "Primary Work Location: Monroeville, PA 15146" / "Location: Denver, CO" / "Job Location - Austin, TX"
+    re.compile(r"^(?:primary |job |work |office )*location(?:\(s\))?\s*[:\-–]\s*(.+)$", re.I | re.M),
+]
+
+
+def location_from_text(text: str) -> str | None:
+    """A place the posting states in so many words ('Location: ...', Handshake's 'Hybrid, based in ...'), as
+    'City, ST' (several joined with '; '). None when there's no such line."""
+    for rx in LOC_LABELED:
+        for m in rx.finditer(str(text or "")):
+            val = re.sub(r"\s+\d{5}(?:-\d{4})?\b", "", m.group(1))  # zip code
+            places = [re.sub(r",?\s*(?:United States(?: of America)?|USA|US)\s*$", "", p.strip(" .;")).strip()
+                      for p in re.split(r",?\s+or\s+|;\s*|\s+/\s+", val)]
+            places = [p for p in places if re.fullmatch(PLACE + r".{0,20}", p) or re.fullmatch(r"remote", p, re.I)]
+            if places:
+                return "; ".join(dict.fromkeys(re.match(PLACE, p).group(0) if re.match(PLACE, p) else p
+                                               for p in places))
+    return None
+
+
 def extract_from_text(text: str, url: str | None, ai: AI | None = None) -> dict:
     """For a posting copied from a site that blocks reading (the whole page, so skip the menus)."""
     text = trim_page(text)
@@ -973,12 +999,19 @@ def extract_from_text(text: str, url: str | None, ai: AI | None = None) -> dict:
                 if ok(lines[k]) and len(lines[k]) > 4:
                     d["title"] = lines[k]
                     break
+    m = re.search(r"^(?:job |position |role )?title\s*:\s*(.{4,90})$", text, re.I | re.M)
+    if m:  # "Job Title: Mechanical Engineer" says it outright
+        d["title"] = m.group(1).strip()
+    if not d.get("location"):
+        loc = location_from_text(text)
+        if loc:
+            d["location"] = loc
     if not d.get("title"):
         cand = [l for l in lines[:15] if 4 < len(l) < 90 and not JUNK_LINE.match(l) and "logo" not in l.lower()]
         if cand:
             d["title"] = cand[0]
     g_title, g_co = _title_company_guess(lines)
-    if g_title and not ROLE_RX.search(str(d.get("title") or "")):
+    if g_title and not m and not ROLE_RX.search(str(d.get("title") or "")):
         d["title"] = g_title
     if g_co and (not name or not sure or ROLE_RX.search(name)):
         name, sure = g_co, False

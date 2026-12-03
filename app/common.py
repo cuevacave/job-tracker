@@ -841,11 +841,47 @@ class Tracker:
             save_state(st)
         return n
 
+    def _reread_postings(self):
+        """Fill what a better reader now finds in the saved posting text: a missing Location ('Hybrid, based in
+        Monroeville, PA', 'Location: ...'), and, once after the years reader changes, Years Asked (and the rules Fit
+        that depends on it)."""
+        import extract
+        import reqcheck
+        import scoring
+        for j in self.jobs:
+            if not str(j.get("location") or "").strip() and j.get("description"):
+                loc = extract.location_from_text(str(j["description"]))
+                if loc:
+                    j["location"] = loc
+        st = load_state()
+        if st.get("years_v") == reqcheck.YEARS_V:
+            return
+        n = 0
+        for j in self.jobs:
+            if not j.get("description") or j.get("applied") == "Yes" or j.get("status") in CLOSED:
+                continue
+            y = reqcheck.years_required(str(j["description"]), reqcheck.my_degree_level(self.s),
+                                        self.s.get("watch_pref_words"))[0]
+            y = y if y is not None else "not stated"
+            if str(y) != str(j.get("years_req") if j.get("years_req") not in (None, "") else "not stated"):
+                j["years_req"] = y
+                if not is_starred(j):
+                    try:
+                        j["fit_score"], j["fit_notes"] = scoring.fit(j, self.s, None)
+                    except Exception:
+                        pass
+                n += 1
+        if n:
+            print(f"  Years Asked re-read from the saved postings: {n} job(s) updated.")
+        st["years_v"] = reqcheck.YEARS_V
+        save_state(st)
+
     def save(self):
         import scoring
         import sheets
         self.ensure_settings_rows()
         self.import_resume_log()
+        self._reread_postings()
         for j in self.jobs:
             normalize(j, self)
             star_fit(j, self.s)

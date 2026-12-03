@@ -30,7 +30,9 @@ YEARS_DOING = re.compile(r"(?:years?|yrs?)\+?\s+(?:of|in|with|writing|designing|
                          r"managing|using|supporting|performing|hands-on)\b", re.I)
 NOT_EXPERIENCE = re.compile(r"years? (?:old|of age|ago|warranty)|founded|anniversary|history of|in business|"
                             r"years? (?:of|in) (?:college|university|school|coursework|study|a degree)|"
-                            r"for (?:over |more than )?\d+ years,? (?:we|our|the company)|within (?:the )?(?:past|last)",
+                            r"for (?:over |more than )?\d+ years,? (?:we|our|the company)|within (?:the )?(?:past|last)|"
+                            r"\baverage of\b|years? (?:with|at) (?:the|our|this) (?:company|firm|organization|team)|"
+                            r"(?:employees|team members|staff|engineers) (?:have|average|bring)\b",
                             re.I)
 # a requirement line that starts with the years ("5–10 years mechanical design or CAD engineering for..."): experience
 # even without the word, as in a bullet list of qualifications
@@ -111,6 +113,9 @@ def _yrs(v):
     """'3' -> 3, '2.5' -> 2.5"""
     f = float(v)
     return int(f) if f.is_integer() else f
+
+
+YEARS_V = 2  # raise when years_required reads postings differently: saved jobs' Years Asked are re-read once
 
 
 def years_required(desc: str, my_level: int = 1, pref_words=None):
