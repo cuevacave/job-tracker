@@ -1,16 +1,13 @@
-"""The shared "apply first" order, used by My Job Board, New Matches, To Apply and jobs.csv.
-
-Groups come from two Settings rows (your data, kept in the workbook): "Apply: referral companies" and
-"Apply: top companies". Every other company is Other.
-
-Order:
-  1. jobs in Tier 1-2 (Home and your Areas): Referral, then Top, then Other
-  2. everything else (Tier 3-4, remote, place unclear): Referral, then Top, then Other
-Within a group: jobs whose fit is below "Apply: fit threshold" go last (never hidden); the rest by fit in steps of
-2 (8-10, 6-8, ...), where a Tier 1 job counts 2 points higher (Pittsburgh at 7 sits with Tier 2 jobs at 9); within
-a step, years asked 0-2, then not stated, then more; then the freshest first, where a job never counts as older than
-the days it has left before its deadline (posted 4 days ago with 1 day left = as urgent as one posted today);
-then fit.
+"""The one apply order, used everywhere: My list, the To Apply tab, New Matches' "My order" view, the daily link check
+of your top jobs, and jobs.csv's Apply Rank (what the Resume Builder goes by).
+  1. top picks (a ★ in Notes) first
+  2. then Fit, in whole points: 9.x before 8.x
+  3. within the same point, the freshest first: a job never counts as older than the days it has left before its
+     deadline (posted 4 days ago with 1 day left = as urgent as one posted today)
+  4. then the exact Fit
+Location tier, company group (Referral / Top / Other) and years asked are not part of the order: use the filters, or
+make the jobs you care about top picks. Groups still come from "Apply: referral companies" / "Apply: top companies"
+(the Group filter and jobs.csv's Apply Group).
 """
 from __future__ import annotations
 
@@ -27,7 +24,6 @@ def starred(j: dict) -> bool:
 
 
 GROUPS = ("Referral", "Top", "Other")
-TIER1_BONUS = 2.0  # inside Tier 1-2, a Tier 1 job sorts as if its fit were this much higher
 
 
 def effective_age(posted, deadline=None, today=None) -> int:
@@ -78,9 +74,6 @@ class ApplyRules:
         self.norm, self.site_key = Tracker._norm_name, Tracker._site_key
         self.referral = [self.norm(x) for x in _list(s.get("apply_referral"))]
         self.top = [self.norm(x) for x in _list(s.get("apply_top"))]
-        self.fit_min = _num(s.get("apply_fit_min"))
-        if self.fit_min is None:
-            self.fit_min = 5.0
         # the company behind a job's link (a Medtronic job filed under 'COV Covidien LP')
         self.sites = {}
         for w in watchlist or []:
@@ -115,19 +108,11 @@ class ApplyRules:
         return "Other"
 
     def key(self, company, link, tier, years, fit, posted, deadline=None):
-        """Sort key: smaller = apply first."""
-        g = GROUPS.index(self.group(company, link))
-        t = _num(tier)
-        block = 0 if t is not None and t <= 2 else 1
+        """Sort key: smaller = apply first. (company, link, tier and years are no longer used; kept so callers don't
+        change.)"""
         f = _num(fit)
-        low = 1 if (f is not None and f < self.fit_min) else 0
-        fv = f if f is not None else 5.0
-        bonus = TIER1_BONUS if (block == 0 and t == 1) else 0.0
-        band = int((min(9.99, fv) + bonus) // 2)  # 8-10 = 4, 6-8 = 3, ...; a Tier 1 job at 8+ = 5, above them all
-        y = years_number(years)
-        yb = 0 if (y is not None and y <= 2) else (1 if y is None else 2)
-        return (block, g, low, -band, 0 if block == 0 else (t if t is not None else 3.5), yb,
-                effective_age(posted, deadline), -fv)
+        fv = f if f is not None else 5.0  # no Fit (no keywords yet): the middle
+        return (-int(min(10.0, max(0.0, fv))), effective_age(posted, deadline), -fv)
 
     def job_key(self, j: dict):
         """For a tracker job (To Apply / jobs.csv). Starred jobs (a ★ in Notes) come first of all."""

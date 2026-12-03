@@ -343,7 +343,7 @@ def _job_attrs(j: dict, rules) -> dict:
             "grp": rules.group(j.get("company"), j.get("link")), "role": j.get("role_type") or "Other"}
 
 
-LIST_SORTS = ("fit", "order", "added")
+LIST_SORTS = ("fit", "referral", "added")
 
 
 def _norm(x) -> str:
@@ -351,8 +351,9 @@ def _norm(x) -> str:
 
 
 def list_jobs(which: str, f: dict, sort: str = "fit") -> tuple:
-    """(jobs on My list, or applied jobs newest first; filter counts; totals). sort: 'fit' = top picks, then Fit
-    (highest first); 'order' = the apply order (jobs.csv Apply Rank); 'added' = last added first."""
+    """(jobs on My list, or applied jobs newest first; filter counts; totals). sort: 'fit' = the apply order (top
+    picks, then Fit; the same as jobs.csv's Apply Rank); 'referral' = referral companies first, then the rest, each in
+    the apply order; 'added' = last added first."""
     s, rules, _ = view()
     pend = _list_pending()
     jobs = [_overlay(j, pend) for j in _VIEW["jobs"]]
@@ -366,11 +367,11 @@ def list_jobs(which: str, f: dict, sort: str = "fit") -> tuple:
         jobs.sort(key=lambda j: str(common.to_date(j.get("date_applied")) or ""), reverse=True)
     elif sort == "added":
         jobs.sort(key=lambda j: (str(common.to_date(j.get("date_added")) or ""), num_id(j)), reverse=True)
-    elif sort == "order":
-        jobs.sort(key=rules.job_key)
+    elif sort == "referral":
+        jobs.sort(key=lambda j: (0 if rules.group(j.get("company"), j.get("link")) == "Referral" else 1,
+                                 rules.job_key(j)))
     else:
-        fit = lambda j: j.get("fit_score") if isinstance(j.get("fit_score"), (int, float)) else -1  # noqa: E731
-        jobs.sort(key=lambda j: (0 if common.is_starred(j) else 1, -fit(j), rules.job_key(j)))
+        jobs.sort(key=rules.job_key)
     attrs = [_job_attrs(j, rules) for j in jobs]
     counts = {k: {} for k in LIST_FACETS}
     ok = lambda a, skip=None: all(k == skip or not f.get(k) or a[k] in f[k] for k in LIST_FACETS)  # noqa: E731
@@ -939,7 +940,9 @@ cover(true,quit?"Saving and closing...":"Saving to the workbook...",st.adds?`Add
 const r=await api(quit?"/api/quit":"/api/apply",{});cover(false);if(quit&&!r.pending){document.body.innerHTML=`<main><h2>Saved. You can close this tab.</h2><p>${esc(r.message||"")}</p></main>`;return true}msg(r.message);return true}
 function mark(text,words){let t=esc(text);for(const w of words){const re=new RegExp("(?<![\\w])("+w.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")+")(?![\\w])","gi");t=t.replace(re,"<mark>$1</mark>")}return t}
 function query(){let q=`show=${tab}&page=${page}&sort=${sort}`;if(filtered()){for(const k in FL)if(filt[k]&&filt[k].length)q+=`&${k}=${encodeURIComponent(filt[k].join(","))}`;if(fq)q+=`&q=${encodeURIComponent(fq)}`}return q}
-async function load(){msg("");setHelp();if(tab==="list")return loadList();if(tab==="settings"){$("#filters").innerHTML="";$("#nudge").innerHTML="";return settings()}data=await api(`/api/cards?${query()}`);if(data.error){msg(data.error);return}pend(data);renderFilters();render()}
+let seq=0;  // only the newest request's answer is shown (typing fast sends several)
+function keepInput(sel,fn){const o=$(sel),live=o&&document.activeElement===o?{v:o.value,s:o.selectionStart,e:o.selectionEnd}:null;fn();const n=$(sel);if(n&&live){n.value=live.v;n.focus();n.setSelectionRange(live.s,live.e)}}
+async function load(){msg("");setHelp();if(tab==="list")return loadList();if(tab==="settings"){$("#filters").innerHTML="";$("#nudge").innerHTML="";return settings()}const my=++seq;const d=await api(`/api/cards?${query()}`);if(my!==seq)return;data=d;if(data.error){msg(data.error);return}pend(data);keepInput("#fq",renderFilters);render()}
 function label(k,v){const m=FL[k][2];return m[v]??(k==="prio"?"P"+v:v)}
 function summary(){const on=[sort==="new"?"newest found first":"my order"].concat(Object.keys(FL).filter(k=>filt[k]&&filt[k].length).map(k=>FL[k][0]+" "+filt[k].map(v=>label(k,v)).join(", ")));if(fq)on.push(`"${fq}"`);return on.join(" · ")+(on.length===1?" · everything":"")}
 function renderFilters(){const F=$("#filters");if(!filtered()){F.innerHTML="";$("#nudge").innerHTML="";return}const c=data.counts||{};
@@ -951,7 +954,7 @@ $("#fbox").ontoggle=()=>{fopen=$("#fbox").open;store.set("jt_fopen",fopen)};
 F.querySelectorAll(".fc[data-f]").forEach(b=>b.onclick=()=>{const k=b.dataset.f,v=b.dataset.v;const s=new Set(filt[k]||[]);s.has(v)?s.delete(v):s.add(v);filt[k]=[...s];refilter()});
 $("#fclear").onclick=()=>{filt={};sort="new";fq="";refilter()};$("#fdef").onclick=()=>{filt=JSON.parse(JSON.stringify(MINE));sort="mine";fq="";refilter()};
 F.querySelectorAll(".fc[data-s]").forEach(b=>b.onclick=()=>{sort=b.dataset.s;refilter()});
-let tmr;$("#fq").oninput=e=>{clearTimeout(tmr);tmr=setTimeout(()=>{fq=e.target.value.trim();page=0;focus=0;load().then(()=>{const i=$("#fq");if(i){i.focus();i.setSelectionRange(i.value.length,i.value.length)}})},350)};
+let tmr;$("#fq").oninput=e=>{clearTimeout(tmr);tmr=setTimeout(()=>{fq=$("#fq").value.trim();page=0;focus=0;load()},350)};
 const N=$("#nudge");N.innerHTML="";if(tab==="review"&&filt.tier&&filt.tier.length&&data.total<=5){const more=Object.entries(c.tier||{}).filter(([v,n])=>n&&!filt.tier.includes(v));
 if(more.length){N.innerHTML=`<div class="nudge">${data.total?`Only ${data.total} job(s) left`:"Nothing left"} in Tier ${filt.tier.map(v=>label("tier",v)).join(", ")}. ${more.map(([v,n])=>`Tier ${esc(label("tier",v))} has ${n}`).join(", ")}.<button class="act" id="more">Include them</button></div>`;
 $("#more").onclick=()=>{filt.tier=[...new Set([...filt.tier,...more.map(x=>x[0])])];refilter()}}}}
@@ -982,13 +985,12 @@ async function done(el,st){el.classList.add("done");pend(st);const left=[...docu
 if(left.length){setFocus(+left[0].dataset.i);return}focus=0;await load();window.scrollTo({top:0,behavior:"smooth"})}
 async function settings(){const s=await api("/api/settings");$("#nav").innerHTML="";$("#list").innerHTML=`<div class="card set">
 <label>Referral companies</label><textarea id="s_ref" rows="2">${esc(s.apply_referral||"")}</textarea>
-<label>Top companies</label><textarea id="s_top" rows="4">${esc(s.apply_top||"")}</textarea><div class="hint">Comma-separated. Moving a company between groups = cutting it from one box and pasting it in the other. Every other company is Other.</div>
-<label>Fit threshold</label><input id="s_fit" value="${esc(s.apply_fit_min??5)}"><div class="hint">Jobs whose Fit is below this go to the bottom of their group (never hidden).</div>
+<label>Top companies</label><textarea id="s_top" rows="4">${esc(s.apply_top||"")}</textarea><div class="hint">Comma-separated. These set each job's Group (a filter here, Apply Group in jobs.csv); they don't change the order. Every other company is Other.</div>
 <label>Watch-out words</label><textarea id="s_watch" rows="3">${esc(s.review_watch_outs||"")}</textarea><div class="hint">Highlighted on each job (never hidden).</div>
 <label>Skip reasons</label><textarea id="s_reasons" rows="2">${esc(s.review_skip_reasons||"")}</textarea><div class="hint">Offered when you skip (keys 1-9). "Other" always lets you type one.</div>
 <label>Interesting reasons</label><textarea id="s_ints" rows="2">${esc(s.review_interest_reasons||"")}</textarea><div class="hint">Offered when you mark a job Interesting (key I, then 1-9).</div>
 <div class="btns"><button class="add" id="s_save">Save settings</button></div></div>`;
-$("#s_save").onclick=async()=>{const st=await api("/api/settings",{apply_referral:$("#s_ref").value,apply_top:$("#s_top").value,apply_fit_min:$("#s_fit").value,review_watch_outs:$("#s_watch").value,review_skip_reasons:$("#s_reasons").value,review_interest_reasons:$("#s_ints").value});pend(st);const s2=await api("/api/settings");reasons=s2.reasons||[];ints=s2.ints||[];msg("Settings recorded; they go into the workbook with your next Save.")}}
+$("#s_save").onclick=async()=>{const st=await api("/api/settings",{apply_referral:$("#s_ref").value,apply_top:$("#s_top").value,review_watch_outs:$("#s_watch").value,review_skip_reasons:$("#s_reasons").value,review_interest_reasons:$("#s_ints").value});pend(st);const s2=await api("/api/settings");reasons=s2.reasons||[];ints=s2.ints||[];msg("Settings recorded; they go into the workbook with your next Save.")}}
 document.querySelectorAll(".tabs button").forEach(b=>b.onclick=()=>{document.querySelectorAll(".tabs button").forEach(x=>x.classList.toggle("on",x===b));tab=b.dataset.t;page=0;focus=0;load()});
 if($("#resumes"))$("#resumes").onclick=async e=>{e.preventDefault();const w=window.open("about:blank","_blank");const r=await api("/api/open-resumes",{});
 if(r.state==="running"){if(w)w.location.href=r.url;else window.open(r.url,"_blank")}else{if(w)w.close();msg(r.message)}};
@@ -1005,22 +1007,22 @@ if(k==="a")act(focus,"add");else if(k==="t")act(focus,"star");else if(k==="s")ac
 else if(k==="f"&&$("#fbox")){const d=$("#fbox");d.open=!d.open}
 else if(k==="e"&&el){const d=el.querySelector("details:not(#fbox)");d.open=!d.open}else if(k==="n"&&$("#next")&&!$("#next").disabled){page++;focus=0;load()}else if(k==="p"&&page){page--;focus=0;load()}});
 const HELP0=$("#help").innerHTML;
-function setHelp(){$("#help").innerHTML=tab==="list"?"My list is the To Apply tab of your tracker. <b>Sort</b>: top picks (&#9733;) then Fit, the apply order (jobs.csv's Apply Rank, what the Resume Builder goes by), or last added. <b>Top pick</b> moves a job to the top; <b>Applied</b> moves it to Applied; <b>Remove</b> takes it off (not interested, or the job closed); <b>Copy posting</b> copies the full posting to paste into ChatGPT or Claude. <b>N/P</b> next/previous 5.<br>Changes go into the workbook when you press <b>Save</b> or <b>Done</b>.":HELP0}
+function setHelp(){$("#help").innerHTML=tab==="list"?"My list is the To Apply tab of your tracker. <b>Sort</b>: top picks (&#9733;) then Fit, then freshest (the apply order: the same as jobs.csv's Apply Rank, what the Resume Builder goes by), referrals first, or last added. <b>Group</b> filters to Referral, Top or Other companies. <b>Top pick</b> moves a job to the top; <b>Applied</b> moves it to Applied; <b>Remove</b> takes it off (not interested, or the job closed); <b>Copy posting</b> copies the full posting to paste into ChatGPT or Claude. <b>N/P</b> next/previous 5.<br>Changes go into the workbook when you press <b>Save</b> or <b>Done</b>.":HELP0}
 const LFL={tier:["Tier",["1","2","u","3","4"],{u:"? (unclear)"}],grp:["Group",["Referral","Top","Other"],{}],role:["Role",null,{}]};
 let lwhich="todo",lall=store.get("jt_lall",false),lf={},lq="",lsort=store.get("jt_lsort","fit");
-const LSORTS=[["fit","Top picks, then Fit"],["order","Apply order"],["added","Last added"]];
+const LSORTS=[["fit","Top picks, then Fit"],["referral","Referrals first"],["added","Last added"]];if(!LSORTS.some(x=>x[0]===lsort))lsort="fit";
 function lquery(){let q=`which=${lwhich}&page=${page}&all=${lall?1:0}&sort=${lsort}`;for(const k in LFL)if(lf[k]&&lf[k].length)q+=`&${k}=${encodeURIComponent(lf[k].join(","))}`;if(lq)q+=`&q=${encodeURIComponent(lq)}`;return q}
-async function loadList(){data=await api(`/api/list?${lquery()}`);if(data.error){msg(data.error);return}if(!data.jobs.length&&page>0){page--;return loadList()}pend(data);renderListBar();renderList()}
+async function loadList(){const my=++seq;const d=await api(`/api/list?${lquery()}`);if(my!==seq)return;data=d;if(data.error){msg(data.error);return}if(!data.jobs.length&&page>0){page--;return loadList()}pend(data);keepInput("#lq",renderListBar);renderList()}
 function renderListBar(){const c=data.counts||{},T=data.totals||{};
 const chips=Object.keys(LFL).map(k=>{let vals=LFL[k][1];const have=c[k]||{};if(!vals)vals=Object.keys(have).sort((a,b)=>have[b]-have[a]);const sel=lf[k]||[];vals=vals.filter(v=>have[v]||sel.includes(v));if(!vals.length)return"";
 return `<div class="frow"><b>${LFL[k][0]}</b>${vals.map(v=>`<button class="fc${sel.includes(v)?" on":""}${have[v]?"":" zero"}" data-lf="${k}" data-v="${esc(v)}">${esc(LFL[k][2][v]??v)}<span>(${have[v]||0})</span></button>`).join("")}</div>`}).join("");
-$("#filters").innerHTML=`<div id="lbox"><div class="frow"><b>Show</b><button class="fc${lwhich==="todo"?" on":""}" data-w="todo">To apply<span>(${T.todo??0})</span></button><button class="fc${lwhich==="applied"?" on":""}" data-w="applied">Applied<span>(${T.applied??0})</span></button><span class="gap"></span><button class="fc${lall?"":" on"}" data-all="0">5 at a time</button><button class="fc${lall?" on":""}" data-all="1">Show all</button></div>${lwhich==="todo"?`<div class="frow"><b>Sort</b>${LSORTS.map(([k,l])=>`<button class="fc${lsort===k?" on":""}" data-ls="${k}" title="${k==="order"?"The order jobs.csv's Apply Rank uses (what the Resume Builder sorts by)":""}">${l}</button>`).join("")}</div>`:""}${chips}<div class="frow"><b>Search</b><input id="lq" placeholder="company, title, place or notes" value="${esc(lq)}"></div></div>`;
+$("#filters").innerHTML=`<div id="lbox"><div class="frow"><b>Show</b><button class="fc${lwhich==="todo"?" on":""}" data-w="todo">To apply<span>(${T.todo??0})</span></button><button class="fc${lwhich==="applied"?" on":""}" data-w="applied">Applied<span>(${T.applied??0})</span></button><span class="gap"></span><button class="fc${lall?"":" on"}" data-all="0">5 at a time</button><button class="fc${lall?" on":""}" data-all="1">Show all</button></div>${lwhich==="todo"?`<div class="frow"><b>Sort</b>${LSORTS.map(([k,l])=>`<button class="fc${lsort===k?" on":""}" data-ls="${k}" title="${k==="fit"?"The apply order: the same as jobs.csv's Apply Rank, what the Resume Builder goes by":k==="referral"?"Jobs at your referral companies first, then the rest; each part in the apply order":""}">${l}</button>`).join("")}</div>`:""}${chips}<div class="frow"><b>Search</b><input id="lq" placeholder="company, title, place or notes" value="${esc(lq)}"></div></div>`;
 $("#nudge").innerHTML="";const B=$("#lbox");
 B.querySelectorAll("[data-w]").forEach(b=>b.onclick=()=>{lwhich=b.dataset.w;page=0;loadList()});
 B.querySelectorAll("[data-ls]").forEach(b=>b.onclick=()=>{lsort=b.dataset.ls;store.set("jt_lsort",lsort);page=0;loadList()});
 B.querySelectorAll("[data-all]").forEach(b=>b.onclick=()=>{lall=b.dataset.all==="1";store.set("jt_lall",lall);page=0;loadList()});
 B.querySelectorAll("[data-lf]").forEach(b=>b.onclick=()=>{const k=b.dataset.lf,v=b.dataset.v;const s=new Set(lf[k]||[]);s.has(v)?s.delete(v):s.add(v);lf[k]=[...s];page=0;loadList()});
-let tmr;$("#lq").oninput=e=>{clearTimeout(tmr);tmr=setTimeout(()=>{lq=e.target.value.trim();page=0;loadList().then(()=>{const i=$("#lq");if(i){i.focus();i.setSelectionRange(i.value.length,i.value.length)}})},350)}}
+let tmr;$("#lq").oninput=e=>{clearTimeout(tmr);tmr=setTimeout(()=>{lq=$("#lq").value.trim();page=0;loadList()},350)}}
 function rmBox(){return `<span class="reasons" data-kind="remove"><button data-l="remove!">Not interested</button><button data-l="closed">Job closed</button><button data-l="cancel">Cancel</button></span>`}
 function lbtns(j){if(lwhich==="applied")return `${j.status==="Applied"?`<button data-l="unapply" title="Marked applied by mistake? Move it back to To apply">Not applied</button>`:`<span class="g">${esc(j.status||"")}</span>`}<button data-l="copy">Copy posting</button>`;
 return `<button class="star${j.top?" on":""}" data-l="${j.top?"unstar":"star"}" title="${j.top?"Make it a regular job again":"Move it to the top of My list"}">${j.top?"Not a top pick":"&#9733; Top pick"}</button><button class="add" data-l="applied">Applied</button><button class="skip" data-l="remove">Remove</button><button data-l="copy" title="Copy the full posting, to paste into ChatGPT or Claude">Copy posting</button>${rmBox()}`}

@@ -280,12 +280,13 @@ SETTINGS = [
      "Titles with one of these words get Role Type = Design / R&D. Role types are checked top to bottom; the first that "
      "matches wins (anything else = Other).", True, None),
     ("apply_referral", "Apply: referral companies", "",
-     "Companies where you have a referral, comma-separated (e.g. Medtronic, Qualcomm). Their jobs come first in the "
-     "apply order (My Job Board, New Matches, To Apply, jobs.csv). Names match the way Co. Priority does.", True, None),
+     "Companies where you have a referral, comma-separated (e.g. Medtronic, Qualcomm). Shown as the job's Group "
+     "(a filter on My Job Board; Apply Group in jobs.csv). Names match the way Co. Priority does.", True, None),
     ("apply_top", "Apply: top companies", "",
-     "Companies you'd most like to work for, comma-separated. They come right after referral companies.", True, None),
+     "Companies you'd most like to work for, comma-separated: Group = Top.", True, None),
     ("apply_fit_min", "Apply: fit threshold", 5,
-     "Jobs whose Fit is below this go to the bottom of their group in the apply order (never hidden).", True, None),
+     "No longer used (since update 29 the apply order is top picks, then Fit, so low-fit jobs are last anyway).",
+     True, None),
     ("review_watch_outs", "Review: watch-out words",
      "systems engineering, MBSE, thermal, heat transfer, CFD, fluid dynamics, control theory, controls engineering, "
      "linear algebra, differential equations, Kalman",
