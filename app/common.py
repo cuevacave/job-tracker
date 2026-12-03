@@ -167,7 +167,7 @@ SETTINGS = [
     ("fit_core", "Fit: core keywords (count double)", "",
      "The skills and domains that define the jobs you want most, comma-separated (e.g. injection molding, DFM, "
      "medical device). Each counts twice as much as a Fit keyword. Blank = none.", True, None),
-    ("fit_common", "Fit: common words (count a little)", "test, testing, design, CAD, mechanical, hardware, prototype",
+    ("fit_common", "Fit: common words (count a little)", "design, test, testing, analysis, documentation, project",
      "Words almost every engineering posting uses. They count about a third as much, even if they're also in Fit "
      "keywords, so a posting can't score high on them alone.", True, None),
     ("fit_minus", "Fit: minus words (lower the score)", "",
@@ -288,8 +288,7 @@ SETTINGS = [
      "No longer used (since update 29 the apply order is top picks, then Fit, so low-fit jobs are last anyway).",
      True, None),
     ("review_watch_outs", "Review: watch-out words",
-     "systems engineering, MBSE, thermal, heat transfer, CFD, fluid dynamics, control theory, controls engineering, "
-     "linear algebra, differential equations, Kalman",
+     "security clearance, US citizen, travel, relocation, shift work, on-call, PE license",
      "Highlighted (never hidden) on My Job Board when a posting mentions them: things you may want to read closely.",
      True, None),
     ("watch_local_only", "Watch: local-candidates-only wording",
@@ -303,14 +302,14 @@ SETTINGS = [
      "Tagged 'no relocation help' on My Job Board (never greyed): you can apply, but you'd pay for the move.",
      True, None),
     ("review_skip_reasons", "Review: skip reasons",
-     "systems, thermal, math/controls, CFD, wrong field (CS/EE/wireless), link broken / closed, not interested",
+     "wrong field, too senior, wrong location, pay too low, not the work I want, link broken / closed, not interested",
      "The reasons offered when you skip a job on My Job Board (keys 1-9), comma-separated. 'Other' lets you type "
      "your own.", True, None),
     ("linkcheck_top", "Link check: top jobs checked daily", 15,
      "Every scan checks whether the first this-many jobs of your apply order are still open (all saved jobs are "
      "checked once a week). The answer is in jobs.csv's Link Check column. 0 = only the weekly check.", True, None),
     ("review_interest_reasons", "Review: interesting reasons",
-     "deep robotics, data / ML, controls, cool company, side project idea",
+     "cool company, interesting work, stretch role, keep an eye on, side project idea",
      "Offered when you mark a job Interesting on My Job Board (key I, then 1-9): jobs that aren't a fit now but "
      "are worth a side project. They go on the Interesting tab, with the posting text saved in app/saved_postings.",
      True, None),
