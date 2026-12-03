@@ -8,6 +8,7 @@ import os
 import re
 from urllib.parse import urlparse
 import shutil
+import time
 import subprocess
 import sys
 import warnings
@@ -28,7 +29,8 @@ STATE_PATH = APP_DIR / "state.json"
 ACCOUNTS_PATH = APP_DIR / "accounts.json"
 BACKUP_DIR = APP_DIR / "backups"
 POSTINGS_DIR = ROOT / "Postings"
-BACKUPS_KEEP = 15
+BACKUPS_KEEP = 10    # newest workbook backups kept...
+BACKUP_DAYS = 14     # ...plus the last one of each day for this many days
 
 # ---------------------------------------------------------------- columns
 # (key, header, width, kind)  kind: in = value, calc = Excel formula, grp = value in the collapsed group
@@ -201,7 +203,7 @@ SETTINGS = [
     ("watch_terms", "Watch: title keywords", "mechanical, civil, structural, electrical, design engineer, test engineer, "
      "manufacturing engineer, process engineer, quality engineer, systems engineer, project engineer, R&D engineer",
      "A new posting needs ALL the words of at least one entry in its title, in any order ('test engineer' also matches "
-     "'Engineer, Test'). Put an entry in quotes to require those words together, in order: \"product engineer\" "
+     "'Engineer, Test' and 'Associate, Test Engineering': engineer, engineers and engineering count as one word). Put an entry in quotes to require those words together, in order: \"product engineer\" "
      "won't match 'Product Deployment Engineer'. Single words cast a wider net. First 12 are also used as searches "
      "on Workday, Eightfold, Apple and Google.", True, None),
     ("watch_exclude", "Watch: skip titles containing", "intern, internship, co-op, technician, sales, software, "
@@ -1129,11 +1131,21 @@ CODE_BACKUPS_KEEP = 10
 
 
 def prune_backups():
-    """Keep the newest 15 workbook backups (any name starting Job_Tracker) and the newest 10 program-file backups."""
+    """Workbook backups (any name starting Job_Tracker): the newest 10, plus the last one of each of the past 14 days,
+    so a run of saves can't push out yesterday's copy. Program-file backups: the newest 10."""
     try:
-        books = sorted(BACKUP_DIR.glob("Job_Tracker*.xlsx"), key=lambda f: f.stat().st_mtime)
-        for f in books[:-BACKUPS_KEEP]:
-            f.unlink()
+        books = sorted(BACKUP_DIR.glob("Job_Tracker*.xlsx"), key=lambda f: f.stat().st_mtime, reverse=True)
+        keep, days = set(books[:BACKUPS_KEEP]), set()
+        cut = time.time() - BACKUP_DAYS * 86400
+        for f in books:  # newest first: the first one seen for a day is that day's last version
+            mt = f.stat().st_mtime
+            day = dt.date.fromtimestamp(mt)
+            if mt >= cut and day not in days:
+                days.add(day)
+                keep.add(f)
+        for f in books:
+            if f not in keep:
+                f.unlink()
         code = sorted(d for d in BACKUP_DIR.glob("code-*") if d.is_dir())
         for d in code[:-CODE_BACKUPS_KEEP]:
             shutil.rmtree(d, ignore_errors=True)

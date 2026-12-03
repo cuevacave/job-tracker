@@ -313,16 +313,40 @@ def is_senior_title(title: str, s=None) -> bool:
     return senior_reason(title, s) is not None
 
 
+ENGINEER_WORD = re.compile(r"engineer(?:s|ing)?", re.I)
+
+
+def _title_word(w: str, last: bool = True) -> str:
+    """Regex for one word of a title keyword: engineer / engineers / engineering are the same word in a title
+    ('manufacturing engineer' matches L3Harris' 'Associate, Manufacturing Engineering')."""
+    if ENGINEER_WORD.fullmatch(w):
+        return r"engineer(?:s|ing)?"
+    if last and len(w) > 4 and w.lower().endswith("s"):
+        w = w[:-1]
+    return re.escape(w) + (r"s?" if last else "")
+
+
+def title_rx(k: str):
+    """A title word or phrase (skip words, senior words): like _kw_rx, with engineer = engineering."""
+    words = [w for w in k.strip().split() if w]
+    if not words:
+        return re.compile(r"(?!x)x")
+    return re.compile(r"(?<!\w)" + r"[\s-]".join(_title_word(w, i == len(words) - 1) for i, w in enumerate(words))
+                      + r"(?!\w)", re.I)
+
+
 def title_has(term: str, title: str) -> bool:
     """Every word of the term appears in the title, in any order ('test engineer' matches 'Engineer, Test').
-    In quotes ("product engineer") the words must appear together, in that order."""
+    In quotes ("product engineer") the words must appear together, in that order. Engineer, engineers and
+    engineering count as the same word."""
     t = term.strip()
     if len(t) > 2 and t[0] in "\"“”'" and t[-1] in "\"“”'":
         words = [w for w in re.split(r"[\s/,]+", t[1:-1].strip()) if w]
-        return bool(words) and bool(re.search(r"(?<![\w&])" + r"[\s,/-]+".join(re.escape(w) for w in words) + r"(?![\w&])",
-                                              title or "", re.I))
+        return bool(words) and bool(re.search(r"(?<![\w&])" + r"[\s,/-]+".join(
+            r"engineer(?:s|ing)?" if ENGINEER_WORD.fullmatch(w) else re.escape(w) for w in words) + r"(?![\w&])",
+            title or "", re.I))
     words = [w for w in re.split(r"[\s/,]+", term.strip()) if w]
-    return bool(words) and all(_kw_rx(w).search(title or "") for w in words)
+    return bool(words) and all(title_rx(w).search(title or "") for w in words)
 
 
 def _sentences(text):
@@ -441,12 +465,21 @@ TITLE_LEVEL_RX = re.compile(r"(?<![\w&])(?:I{1,3}|IV|[1-4]|entry[\s-]level|early
                             r"associate|asc|junior|jr\.?|level\s*[1-4]|level\s*I{1,3})(?![\w&])", re.I)
 
 
+LEVEL_FIRST = re.compile(r"^\s*(?:\([^)]*\)\s*,?\s*)?(?:associate|asc|specialist|sr\.?\s+specialist|senior\s+specialist|"
+                         r"junior|jr\.?|entry[\s-]level)\s*,\s*", re.I)
+
+
 def core_title(title: str) -> str:
-    """The title without its level and its specifics: 'Mechanical Engineer II - Satellite Hardware' and
-    'Associate Mechanical Engineer (Onsite)' are both 'mechanical engineer'."""
-    t = re.split(r"\s+[-–—|:]\s+|[,(–—|:]", str(title or ""), maxsplit=1)[0]
+    """The title without its level and its specifics: 'Mechanical Engineer II - Satellite Hardware',
+    'Associate Mechanical Engineer (Onsite)' and L3Harris' 'Associate, Mechanical Engineering' are all
+    'mechanical engineer'."""
+    t = LEVEL_FIRST.sub("", str(title or ""))  # 'Associate, X' / 'Specialist, X': the level comes first
+    t = re.split(r"\s+[-–—|:]\s+|[,(–—|:]", t, maxsplit=1)[0]
     t = TITLE_LEVEL_RX.sub(" ", t)
-    return " ".join(re.findall(r"[a-z0-9&]+", t.lower()))
+    words = re.findall(r"[a-z0-9&]+", t.lower())
+    if words and words[-1] == "engineering" and len(words) > 1:
+        words[-1] = "engineer"  # 'Manufacturing Engineering' (the job) = 'Manufacturing Engineer'
+    return " ".join(words)
 
 
 def target_title(title, s, minus=()) -> str | None:

@@ -28,7 +28,7 @@ from requests import ConnectionError as NetError, HTTPError, Timeout
 
 import geo
 from common import APP_DIR, Tracker, num, split_list, today, to_date
-from scoring import _kw_rx, is_senior_title, keyword_score, kw_lists, role_of, senior_reason, title_has, track_of
+from scoring import _kw_rx, is_senior_title, keyword_score, kw_lists, role_of, senior_reason, title_has, title_rx, track_of
 
 STATE_PATH = APP_DIR / "watch_state.json"
 UA = ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) "
@@ -1555,8 +1555,8 @@ def title_ok(title, s, extra_terms, only=False):
     # a skip/senior word that is part of a title term you asked for doesn't count:
     # term 'associate product manager' lets that title through despite 'manager' (but 'Senior ...' is still skipped)
     skip = [w for w in split_list(s.get("watch_exclude")) + split_list(s.get("dealbreakers"))
-            if not any(_kw_rx(w).search(h) for h in hit)]
-    bad = next((w for w in skip if _kw_rx(w).search(title)), None)
+            if not any(title_rx(w).search(h) for h in hit)]
+    bad = next((w for w in skip if title_rx(w).search(title)), None)
     if bad:
         return False, f"skip word: {bad}"
     if str(s.get("watch_skip_senior") or "Yes").lower().startswith("y"):
@@ -1906,12 +1906,31 @@ def run(tr, interactive=True, priorities=None, area=None, deep=None, resume=Fals
     import common as _common
     tracked |= {u.split("?")[0].lower() for u in (_common.load_state().get("archived") or {})}  # archived: never again
     norm = lambda x: re.sub(r"[^a-z0-9]+", "", str(x or "").lower())
-    tracked_titles = [(norm(j.get("company")), norm(j.get("title"))) for j in tr.jobs if j.get("company") and j.get("title")]
+    def place(loc, area=None):
+        """Where a job is, for telling copies apart: its area ('Denver metro'), or the city when it's elsewhere.
+        None when the place isn't known ('United States', '3 Locations')."""
+        a = str(area or "")
+        if not a and str(loc or "").strip():
+            try:
+                a = geo.classify(str(loc), geo_cfg).get("area") or ""
+            except Exception:  # noqa: BLE001 - an unknown place is just unknown
+                a = ""
+        a = re.sub(r"\s*·\s*\d+\s*mi$", "", a).strip().lower()
+        return a if a and not a.startswith("?") else None
 
-    def already_tracked(company, title):
-        """Same title at the same company already in your tracker (e.g. added from LinkedIn or a referral link)."""
+    tracked_titles = [(norm(j.get("company")), norm(j.get("title")), place(j.get("location"), j.get("area")))
+                      for j in tr.jobs if j.get("company") and j.get("title")]
+
+    def already_tracked(company, title, loc=None):
+        """Same title at the same company, in the same place, already in your tracker (e.g. added from LinkedIn or a
+        referral link). The same title somewhere else is a different job: Lockheed's 'Mechanical Engineer - E2'
+        in King of Prussia isn't the one in Littleton you have. An unknown place counts as the same."""
         c, t = norm(company), norm(title)
-        return any(t == tt and c and tc and (c in tc or tc in c) for tc, tt in tracked_titles)
+        same = [tp for tc, tt, tp in tracked_titles if t == tt and c and tc and (c in tc or tc in c)]
+        if not same:
+            return False
+        here = place(loc)
+        return here is None or any(tp is None or tp == here for tp in same)
     small = int(num(s.get("watch_small"), 60))
     found, cands, companies, titles_log, partial = [], [], [], [], []
 
@@ -2060,7 +2079,7 @@ def run(tr, interactive=True, priorities=None, area=None, deep=None, resume=Fals
             if pj["link"] and pj["link"].split("?")[0].lower() in tracked:
                 log[4] = "already in your tracker"
                 continue
-            if already_tracked(name, pj["title"]):
+            if already_tracked(name, pj["title"], pj.get("location")):
                 log[4] = "already in your tracker (same title)"
                 continue
             if window is not None and pj.get("posted") and (today() - pj["posted"]).days > window:

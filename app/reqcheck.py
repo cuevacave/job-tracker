@@ -47,8 +47,10 @@ YEARS = re.compile(r"(?<![\d.])(\d{1,2}(?:\.\d)?)\s*(?:\+|or more|plus)?\s*(?:(?
                    r"(?:years?|yrs?)(?![\s-]*(?:degree|program|college|university|course|bachelor|undergrad|accredited|"
                    r"B\.?S\b|B\.?A\b))", re.I)
 RELATED = re.compile(r"(?:a |any )?(?:closely |other )?related (?:technical |engineering |quantitative |scientific )?"
-                     r"(?:field|discipline|area|major|degree|subject)s?|similar (?:field|discipline)s?|"
-                     r"equivalent (?:field|discipline|degree)s?|\bor related\b(?=\s*(?:[.,;)]|$))", re.I)
+                     r"(?:field|discipline|area|major|degree|subject)s?(?: of study)?|"
+                     r"\bor (?:a |any |other )?relevant (?:technical |engineering |scientific )?(?:field|discipline|major|"
+                     r"degree|subject)s?(?: of study)?|similar (?:field|discipline|major)s?|"
+                     r"equivalent (?:field|discipline|degree|major)s?|\bor (?:related|relevant)\b(?=\s*(?:[.,;)]|$))", re.I)
 # an open-ended list ("ME, CE, EE, etc.", "e.g. CS or EE", "such as") isn't exclusive: treated like "or related field"
 OPEN_LIST = re.compile(r"\betc\b\.?|\be\.\s?g\.|\bsuch as\b|\bfor example\b|\bincluding\b", re.I)
 FIELD_CONTEXT = re.compile(r"(?i:degree|major|discipline|field of study|bachelor|master|ph\.?\s?d)|\bB\.?S\b|\bM\.?S\b")
@@ -60,6 +62,8 @@ def _norm(text: str) -> str:
     t = re.sub(r"\b(" + "|".join(WORD_NUM) + r")(?=\s*\+?\s*(?:or more\s+)?(?:years?|yrs?)\b)",
                lambda m: str(WORD_NUM[m.group(1).lower()]), t, flags=re.I)                       # "five years" -> 5
     t = re.sub(r"\((\d{1,2})\)\s*(?=\+?\s*years?)", r"\1 ", t)                                  # "(5) years"
+    t = re.sub(r"\b(" + "|".join(WORD_NUM) + r")(?=\s*(?:to|-|–|—)\s*\d{1,2}\s*\+?\s*(?:years?|yrs?)\b)",
+               lambda m: str(WORD_NUM[m.group(1).lower()]), t, flags=re.I)                       # "Three to 5 years"
     return t.replace("’", "'")
 
 
@@ -115,7 +119,17 @@ def _yrs(v):
     return int(f) if f.is_integer() else f
 
 
-YEARS_V = 2  # raise when years_required reads postings differently: saved jobs' Years Asked are re-read once
+# "up to 5 years", "Entry-level through approximately 4 years", "no prior experience required": no minimum at all
+NO_MINIMUM = re.compile(r"\b(?:up to|no more than|less than|fewer than|under|maximum of|max\.?)\s*$", re.I)
+ENTRY_THROUGH = re.compile(r"\b(?:entry[\s-]level|new grad(?:uate)?s?|recent grad(?:uate)?s?)\s*(?:through|to|thru|–|—|-)\s*"
+                           r"(?:approximately |about |around |roughly |~)?\d", re.I)
+NO_EXPERIENCE_NEEDED = re.compile(r"\bno (?:prior |previous |professional |work |industry )*experience (?:is )?"
+                                  r"(?:required|necessary|needed)\b", re.I)
+ASSOCIATE_DEGREE = re.compile(r"associate(?:'|’)?s?\s+degree|\bA\.?A\.?S?\b|two[- ]year degree|\bA\.S\.?\s+degree|"
+                              r"\bAS\s+[Dd]egree", re.I)
+LEADS_YEARS = re.compile(r"^\s*(?:and\s+)?(?:a\s+)?(?:minimum (?:of )?|at least |min\.?\s+)?\d", re.I)
+
+YEARS_V = 3  # raise when years_required reads postings differently: saved jobs' Years Asked are re-read once
 
 
 def years_required(desc: str, my_level: int = 1, pref_words=None):
@@ -144,18 +158,52 @@ def years_required(desc: str, my_level: int = 1, pref_words=None):
         if my_level >= 1 and re.search(r"associate(?:'|’)?s?\s+degree|two[- ]year degree", sent, re.I) and not _degree_levels(
                 re.sub(r"(?i)associate(?:'|’)?s?\s+degree", " ", sent)):
             continue  # an associate's-degree path ("Associate's degree or its equivalent and 4+ years"): not yours
+        if ENTRY_THROUGH.search(sent):
+            continue  # "Entry-level through approximately 4 years"
+        no_exp = [x for x in re.split(r"\s(?:or|OR)\s", sent) if NO_EXPERIENCE_NEEDED.search(x)]
+        if no_exp and any(not _degree_levels(x) or min(_degree_levels(x)) <= my_level for x in no_exp):
+            continue  # "No prior experience required with a Bachelor's degree OR 4 years" (a degree you hold)
         # "MS or PhD in Engineering plus 3+ years": the years belong to both degrees, so don't split between them
         sent_j = re.sub(r"(?i)\b(B\.?S\.?|M\.?S\.?|B\.?A\.?|Bachelor(?:'|’)?s|Master(?:'|’)?s|Ph\.?D\.?)\s+or\s+"
                         r"(?=(?:B\.?S|M\.?S|B\.?A|Bachelor|Master|Ph\.?D)\b)", r"\1/", sent)
-        for seg in re.split(r"\s(?:or|OR)\s|;\s*|\s/\s", sent_j):
-            ys = [_yrs(m.group(1)) for m in YEARS.finditer(seg) if float(m.group(1)) <= 20]
+        segs = re.split(r"\s(?:or|OR)\s|;\s*|\s/\s", sent_j)
+        # "Bachelor's degree in Robotics or related field OR 5+ years of experience" / "5 years of experience or a MS
+        # degree" / "BS and 5 years, or Master's degree": a degree you hold is a path of its own, with no years asked.
+        # (Only 'or' makes a path: "Minimum 3 years; Bachelor's degree" asks both.)
+        alts = re.split(r"\s(?:or|OR)\s", sent_j)
+        # an alternative ends at a ';' ("5+ years in manufacturing or a related role; Bachelor's degree required")
+        alts = [(x.split(";")[0] if i > 0 else x) for i, x in enumerate(alts)]
+        alts = [(x.split(";")[-1] if i < len(alts) - 1 else x) for i, x in enumerate(alts)]
+        # 'or' inside a list of fields isn't a path: "BS in Mechanical | Electrical Engineering with 2 years",
+        # "Bachelor's in CS, IT, | a related field with 10 years" -> one alternative
+        merged = []
+        for x in alts:
+            named = PHD.search(x) or MASTER.search(x) or BACHELOR.search(x)
+            if merged and not LEADS_YEARS.match(x) and not ASSOCIATE_DEGREE.search(x) and (
+                    not _degree_levels(x) or (not named and _degree_levels(merged[-1]))):  # "... Mechanical Engineering degree"
+                merged[-1] = merged[-1] + " or " + x
+            else:
+                merged.append(x)
+        alts = merged
+        deg_only = [i for i, sg in enumerate(alts) if not YEARS.search(sg) and not ASSOCIATE_DEGREE.search(sg)
+                    and not re.search(r"in lieu|instead of|without a degree|in place of", sg, re.I)
+                    and _degree_levels(sg) and min(_degree_levels(sg)) <= my_level]
+        with_years = [i for i, sg in enumerate(alts) if YEARS.search(sg)]
+        if my_level >= 1 and deg_only and any(
+                i < max(deg_only) or (i > min(deg_only) and LEADS_YEARS.match(alts[i]) and not _degree_levels(alts[i]))
+                for i in with_years):
+            need = 0
+            bs_need = 0 if any(1 in _degree_levels(alts[i]) for i in deg_only) else None
+            segs = []
+        for seg in segs:
+            ys = [0 if NO_MINIMUM.search(seg[:m.start()]) else _yrs(m.group(1))
+                  for m in YEARS.finditer(seg) if float(m.group(1)) <= 20]
             if not ys:
                 continue
             if my_level >= 1 and (
                     re.search(r"in lieu|instead of a degree|without a degree|in place of (?:a )?degree", seg, re.I)
                     or re.search(r"(?:years?|yrs?)\b[^.;]{0,40}equivalent|equivalent[^.;]{0,15}(?:experience|work)", seg, re.I)
-                    or (re.search(r"associate(?:'|’)?s?\s+degree|\bA\.?A\.?S?\b|two[- ]year degree", seg, re.I)
-                        and not _degree_levels(seg))):
+                    or (ASSOCIATE_DEGREE.search(seg) and not _degree_levels(ASSOCIATE_DEGREE.sub(" ", seg)))):
                 continue  # "...or 6 years of equivalent experience" / an associate's-degree path: not yours
             levels = _degree_levels(seg)
             if not levels:  # "Master's degree in Computer or Electrical Eng... and 1+ year": the degree is earlier on

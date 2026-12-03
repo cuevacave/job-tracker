@@ -138,11 +138,11 @@ Each row on the **Watchlist** tab is one company: its name and the link to its c
 - **a** = add the jobs you marked **Add** on the **New Matches** tab: no questions, a few seconds each, saved every 5 jobs
 - **b** = both
 
-A scan lists postings that are **new**, have one of your **title keywords**, contain none of your **skip words** or **senior-level words**, and are in a **location** you'd consider. Type the numbers of the ones you want to add, or review them later on the New Matches tab: set **Action = Add** to add one, or **Dismiss** to hide it.
+A scan lists postings that are **new**, have one of your **title keywords** (engineer, engineers and engineering count as the same word, so "manufacturing engineer" matches L3Harris' "Associate, Manufacturing Engineering"), contain none of your **skip words** or **senior-level words**, and are in a **location** you'd consider. Type the numbers of the ones you want to add, or review them later on the New Matches tab: set **Action = Add** to add one, or **Dismiss** to hide it.
 
 **Requirement check.** After the scan, Check Jobs reads the full description of each possible match (only those, several companies at once) and fills in the **Pay**, **Requirements** and **Filtered** columns on New Matches:
 
-- **Experience:** a posting whose *required* experience is **4 years or more** is filtered. Preferred lines and "Preferred" sections don't count, ranges use the low end (`3-5 years` = 3), and if the posting offers a shorter path for your degree (`BS + 5 or MS + 3`) that one is used.
+- **Experience:** a posting whose *required* experience is **4 years or more** is filtered. Preferred lines and "Preferred" sections don't count, ranges use the low end (`3-5 years` = 3), and if the posting offers a shorter path for your degree (`BS + 5 or MS + 3`) that one is used. A degree you hold that is a path of its own ("Bachelor's degree **or** 5+ years", "5 years **or** a MS degree") asks no years; neither do "up to 4 years", "entry-level through about 4 years" and "no experience required with a Bachelor's". Spelled-out numbers count ("Three to 5 years" = 3). Lines about how long employees have stayed ("an average of 10+ years with the company") are ignored.
 - **Degree field:** a posting whose degree line names **only** fields that aren't yours (by default CS, computer engineering, EE, software, IT) is filtered. If it also accepts engineering, a field of yours, "a related field", or ends an open list with "etc.", it's kept and labeled, e.g. `CS/EE-leaning`.
 - **Required skills:** phrases in **Watch: required-skill dealbreakers** (empty at first) filter a posting when they appear in a required line.
 - **Local candidates only:** a posting that only hires people who already live nearby ("only considering candidates local to position location", "must live within commuting distance") is greyed, unless the job is in your Home area. The wording is on Settings: **Watch: local-candidates-only wording**. Postings that only say they won't pay for a move are not greyed; My Job Board tags them **no relocation help**.
@@ -169,7 +169,7 @@ All the lists are on Settings under **JOB WATCHER** (filter years, degree fields
 **How far back it looks:**
 - **A company's first scan:** for a small company (60 postings or fewer), every matching job that's still open; for a big company, the last 14 days.
 - **Later scans:** the days since that company's last scan, plus 2, between 3 and 14.
-- **No repeats:** a job is never listed twice, and never if it's already in your tracker.
+- **No repeats:** a job is never listed twice, and never if it's already in your tracker. The same title at the same company in a **different place** is a different job, so it is listed (Lockheed's "Mechanical Engineer - E2" in King of Prussia even though you have the Littleton one).
 - **A company that fails for a moment** (timeout, dropped connection) is tried once more at the end of the same scan. If it still fails, nothing is lost: its next scan looks back to its last successful one.
 - **Warnings:** Check Jobs warns you when a priority group hasn't been scanned in 10 days.
 - **Settings:** all of these numbers are under **JOB WATCHER**.
@@ -279,7 +279,7 @@ After changing your keywords, background, pay target or AI model, double-click *
 - **Jobs move between tabs on their own.** Change a job's **Status** or **Applied?** cell and it moves on the next run.
 - **Columns with a lighter header are formulas** (Priority, Days Since Posted, Days Left, Est. Total Comp, Perks), so don't type in them. Fix a detail cell instead, e.g. set 401k Match to 4%, and they update instantly.
 - **The [+] above the far-right columns** opens the scoring details: each perk, the four scores, the sentence each perk came from, and the full description.
-- **Backups:** the last 15 versions of the tracker and the last 10 versions of the program files are kept in `app/backups`; older ones are deleted.
+- **Backups:** the last 10 versions of the tracker, plus the last version of each of the past 14 days (so a run of saves can't push out yesterday's copy), and the last 10 versions of the program files are kept in `app/backups`; older ones are deleted.
 - **Company names** are tidied when a job is added: `1000 KLA Corporation` → `KLA`, and a job on a company's own job board gets your Watchlist name for it.
 
 ## The apply order

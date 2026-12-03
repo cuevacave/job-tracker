@@ -201,10 +201,10 @@ li { margin:.2em 0; }
 <li><strong>a</strong> = add the jobs you marked <strong>Add</strong> on the <strong>New Matches</strong> tab: no questions, a few seconds each, saved every 5 jobs</li>
 <li><strong>b</strong> = both</li>
 </ul>
-<p>A scan lists postings that are <strong>new</strong>, have one of your <strong>title keywords</strong>, contain none of your <strong>skip words</strong> or <strong>senior-level words</strong>, and are in a <strong>location</strong> you'd consider. Type the numbers of the ones you want to add, or review them later on the New Matches tab: set <strong>Action = Add</strong> to add one, or <strong>Dismiss</strong> to hide it.</p>
+<p>A scan lists postings that are <strong>new</strong>, have one of your <strong>title keywords</strong> (engineer, engineers and engineering count as the same word, so "manufacturing engineer" matches L3Harris' "Associate, Manufacturing Engineering"), contain none of your <strong>skip words</strong> or <strong>senior-level words</strong>, and are in a <strong>location</strong> you'd consider. Type the numbers of the ones you want to add, or review them later on the New Matches tab: set <strong>Action = Add</strong> to add one, or <strong>Dismiss</strong> to hide it.</p>
 <p><strong>Requirement check.</strong> After the scan, Check Jobs reads the full description of each possible match (only those, several companies at once) and fills in the <strong>Pay</strong>, <strong>Requirements</strong> and <strong>Filtered</strong> columns on New Matches:</p>
 <ul>
-<li><strong>Experience:</strong> a posting whose <em>required</em> experience is <strong>4 years or more</strong> is filtered. Preferred lines and "Preferred" sections don't count, ranges use the low end (<code>3-5 years</code> = 3), and if the posting offers a shorter path for your degree (<code>BS + 5 or MS + 3</code>) that one is used.</li>
+<li><strong>Experience:</strong> a posting whose <em>required</em> experience is <strong>4 years or more</strong> is filtered. Preferred lines and "Preferred" sections don't count, ranges use the low end (<code>3-5 years</code> = 3), and if the posting offers a shorter path for your degree (<code>BS + 5 or MS + 3</code>) that one is used. A degree you hold that is a path of its own ("Bachelor's degree <strong>or</strong> 5+ years", "5 years <strong>or</strong> a MS degree") asks no years; neither do "up to 4 years", "entry-level through about 4 years" and "no experience required with a Bachelor's". Spelled-out numbers count ("Three to 5 years" = 3). Lines about how long employees have stayed ("an average of 10+ years with the company") are ignored.</li>
 <li><strong>Degree field:</strong> a posting whose degree line names <strong>only</strong> fields that aren't yours (by default CS, computer engineering, EE, software, IT) is filtered. If it also accepts engineering, a field of yours, "a related field", or ends an open list with "etc.", it's kept and labeled, e.g. <code>CS/EE-leaning</code>.</li>
 <li><strong>Required skills:</strong> phrases in <strong>Watch: required-skill dealbreakers</strong> (empty at first) filter a posting when they appear in a required line.</li>
 <li><strong>Local candidates only:</strong> a posting that only hires people who already live nearby ("only considering candidates local to position location", "must live within commuting distance") is greyed, unless the job is in your Home area. The wording is on Settings: <strong>Watch: local-candidates-only wording</strong>. Postings that only say they won't pay for a move are not greyed; My Job Board tags them <strong>no relocation help</strong>.</li>
@@ -261,7 +261,7 @@ li { margin:.2em 0; }
 <ul>
 <li><strong>A company's first scan:</strong> for a small company (60 postings or fewer), every matching job that's still open; for a big company, the last 14 days.</li>
 <li><strong>Later scans:</strong> the days since that company's last scan, plus 2, between 3 and 14.</li>
-<li><strong>No repeats:</strong> a job is never listed twice, and never if it's already in your tracker.</li>
+<li><strong>No repeats:</strong> a job is never listed twice, and never if it's already in your tracker. The same title at the same company in a <strong>different place</strong> is a different job, so it is listed (Lockheed's "Mechanical Engineer - E2" in King of Prussia even though you have the Littleton one).</li>
 <li><strong>A company that fails for a moment</strong> (timeout, dropped connection) is tried once more at the end of the same scan. If it still fails, nothing is lost: its next scan looks back to its last successful one.</li>
 <li><strong>Warnings:</strong> Check Jobs warns you when a priority group hasn't been scanned in 10 days.</li>
 <li><strong>Settings:</strong> all of these numbers are under <strong>JOB WATCHER</strong>.</li>
@@ -414,7 +414,7 @@ li { margin:.2em 0; }
 <li><strong>Jobs move between tabs on their own.</strong> Change a job's <strong>Status</strong> or <strong>Applied?</strong> cell and it moves on the next run.</li>
 <li><strong>Columns with a lighter header are formulas</strong> (Priority, Days Since Posted, Days Left, Est. Total Comp, Perks), so don't type in them. Fix a detail cell instead, e.g. set 401k Match to 4%, and they update instantly.</li>
 <li><strong>The [+] above the far-right columns</strong> opens the scoring details: each perk, the four scores, the sentence each perk came from, and the full description.</li>
-<li><strong>Backups:</strong> the last 15 versions of the tracker and the last 10 versions of the program files are kept in <code>app/backups</code>; older ones are deleted.</li>
+<li><strong>Backups:</strong> the last 10 versions of the tracker, plus the last version of each of the past 14 days (so a run of saves can't push out yesterday's copy), and the last 10 versions of the program files are kept in <code>app/backups</code>; older ones are deleted.</li>
 <li><strong>Company names</strong> are tidied when a job is added: <code>1000 KLA Corporation</code> → <code>KLA</code>, and a job on a company's own job board gets your Watchlist name for it.</li>
 </ul>
 <h2 id="the-apply-order">The apply order</h2>
