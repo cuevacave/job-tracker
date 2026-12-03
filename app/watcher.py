@@ -490,9 +490,10 @@ def fetch_smartrecruiters(p, terms):
 
 
 PCSX_PAGES = 5        # x 10 jobs per keyword on the newer Eightfold feed
-EIGHTFOLD_WALK_PAGES = 40  # x 10, newest first
+EIGHTFOLD_WALK_PAGES = 60  # x 10, newest first (Lockheed posts ~175 US jobs a day)
+WALK_DELAY = 3.0      # seconds between newest-first pages: a long walk was asked to slow down at 2 s (Lockheed, Dec 3)
 PCSX_DELAY = 2.0      # seconds between requests: Eightfold limits fast readers (more keywords -> more spacing)
-PCSX_WAITS = (8, 20)  # when asked to slow down: wait this long, then try again
+PCSX_WAITS = (8, 20, 45)  # when asked to slow down: wait this long, then try again
 
 
 def _clean_us(loc) -> str:
@@ -601,7 +602,7 @@ def _eightfold_newest(p):
         if r.status_code in (405, 429):
             if not out:
                 return None
-            FETCH_NOTE["Eightfold"] = "(Eightfold asked to slow down partway; part of the board skipped)"
+            FETCH_NOTE["Eightfold"] = SLOWDOWN_NOTE
             break
         r.raise_for_status()
         data = (r.json() or {}).get("data") or {}
@@ -632,7 +633,9 @@ def _eightfold_newest(p):
             break
         if over_time("Eightfold"):
             break
-        time.sleep(PCSX_DELAY)
+        time.sleep(WALK_DELAY)
+    else:
+        FETCH_NOTE["Eightfold"] = f"(read the newest {EIGHTFOLD_WALK_PAGES * 10}; older ones in the window skipped)"
     return list(out.values())
 
 
@@ -710,6 +713,8 @@ def _sys_slot(sysname):
 COMPANY_MINUTES = 10  # one company may take this long (healthy big boards: up to ~5.5 min on the weekly pass)
 # CTX.deadline: time.time() by which the company being read must finish (None = no limit: deep scans)
 OVERTIME_NOTE = f"(stopped after {COMPANY_MINUTES} min: kept what was read; the rest is read next scan)"
+SLOWDOWN_NOTE = "(Eightfold asked to slow down partway: kept what was read; the rest is read next scan)"
+CUT_SHORT = (OVERTIME_NOTE, SLOWDOWN_NOTE)  # Last checked stays, so the next scan's window covers the rest
 
 
 class OverTime(Exception):
@@ -2122,7 +2127,7 @@ def run(tr, interactive=True, priorities=None, area=None, deep=None, resume=Fals
         if sysname in notes:
             partial.append(f"{name}: {notes[sysname].strip('()')}")
         st["first_run_done"][company_key] = today().isoformat()
-        if notes.get(sysname) != OVERTIME_NOTE:  # cut short: Last checked stays, so the next window covers the rest
+        if notes.get(sysname) not in CUT_SHORT:  # cut short: Last checked stays, so the next window covers the rest
             w["checked"] = today()
         print(f"  {name} ({sysname}): {len(posts)} postings scanned, {new} possible match{'es' if new != 1 else ''}"
               f"{comp['note']}  [{res['secs']:.0f}s]")
