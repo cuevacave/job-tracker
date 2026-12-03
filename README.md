@@ -13,7 +13,7 @@ It's built for people who apply to a lot of jobs and are tired of copying titles
 - [What it does](#what-it-does)
 - [Privacy](#privacy)
 - [Requirements](#requirements)
-- [The apply order](#the-apply-order), [Top picks](#top-picks) and [How Fit works](#how-fit-works)
+- [Install](#install)
 - [First things to set](#first-things-to-set)
 - [Usage](#usage)
   - [Add Job](#add-job)
@@ -23,7 +23,7 @@ It's built for people who apply to a lot of jobs and are tired of copying titles
   - [Check Email](#check-email)
   - [Rescore Jobs](#rescore-jobs)
 - [The spreadsheet](#the-spreadsheet)
-- [The apply order](#the-apply-order) and [How Fit works](#how-fit-works)
+- [The apply order](#the-apply-order), [Top picks](#top-picks) and [How Fit works](#how-fit-works)
 - [Using a resume builder](#using-a-resume-builder)
 - [How the Priority score works](#how-the-priority-score-works)
 - [Adding a company](#adding-a-company)
@@ -33,6 +33,7 @@ It's built for people who apply to a lot of jobs and are tired of copying titles
 - [Troubleshooting](#troubleshooting)
 - [Uninstall](#uninstall)
 - [Contributing](#contributing)
+- [Credits](#credits)
 - [License](#license)
 
 ## What it does
@@ -517,6 +518,10 @@ Questions, bugs and ideas are welcome. Please use **Issues** on this GitHub page
 **Suggest companies:** good companies and links for the [starter packs](#starter-packs) are welcome. Open an Issue, or edit **companies.csv**.
 
 Please don't post your tracker file, emails or app passwords in an issue.
+
+## Credits
+
+Built with help from Claude, Anthropic's AI assistant. Job Tracker itself never sends anything to Claude or any other AI company.
 
 ## License
 
