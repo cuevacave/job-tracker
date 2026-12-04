@@ -27,7 +27,7 @@ import requests
 from requests import ConnectionError as NetError, HTTPError, Timeout
 
 import geo
-from common import APP_DIR, Tracker, num, split_list, today, to_date
+from common import APP_DIR, OLD_TRACKS, Tracker, num, split_list, today, to_date
 from scoring import _kw_rx, is_senior_title, keyword_score, kw_lists, role_of, senior_reason, title_has, title_rx, track_of
 
 STATE_PATH = APP_DIR / "watch_state.json"
@@ -2449,7 +2449,7 @@ def fill_columns(tr, rows, force=False):
         t = r.get("title")
         if not t:
             continue
-        if force or not r.get("track"):
+        if force or not r.get("track") or r.get("track") in OLD_TRACKS:
             r["track"] = track_of(t, s)
         if force or not r.get("role_type"):
             r["role_type"] = role_of(t, s)

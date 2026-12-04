@@ -304,9 +304,10 @@ def role_of(title: str, s=None) -> str:
 
 
 def track_of(title: str, s=None) -> str:
-    """'PM / Customer' when the title has one of Settings > Track words, else 'Engineering'."""
+    """'Other engineering / adjacent' when the title has one of Settings > Track words, else 'Engineering'."""
+    from common import TRACK_ADJ
     words = [w.strip() for w in str((s or {}).get("track_other") or "").split(",") if w.strip()]
-    return "PM / Customer" if any(_kw_rx(w).search(str(title or "")) for w in words) else "Engineering"
+    return TRACK_ADJ if any(_kw_rx(w).search(str(title or "")) for w in words) else "Engineering"
 
 
 def is_senior_title(title: str, s=None) -> bool:

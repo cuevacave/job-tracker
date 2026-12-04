@@ -47,7 +47,7 @@ SETTING_KEYS = {"apply_referral": "Apply: referral companies", "apply_top": "App
                 "review_no_relo": "Review: no-relocation wording", "review_clearance": "Review: security-clearance wording",
                 "review_clear_far": "Review: clear far jobs after (days)",
                 "review_clear_days": "Review: clear other jobs after (days)"}
-FACETS = ("found", "tier", "prio", "grp", "yrs", "age", "role", "pay", "why")
+FACETS = ("found", "tier", "prio", "grp", "yrs", "age", "role", "track", "pay", "why")
 LATER = set()            # row keys put off during this session (shown last)
 LOCK = threading.Lock()  # one change at a time
 _VIEW = {"mtime": None}
@@ -256,6 +256,18 @@ def _found(r):
     return d.date() if isinstance(d, dt.datetime) else d
 
 
+def track_key(track) -> str:
+    """'eng' for Engineering (or not set), 'adj' for Other engineering / adjacent (and any other track you typed)."""
+    t = str(track or "").strip()
+    return "eng" if not t or t.lower() == "engineering" else "adj"
+
+
+def years_of(r: dict, key: str = "years"):
+    """Years a job asks, as a number (None = not stated)."""
+    y = r.get(key)
+    return y if isinstance(y, (int, float)) and not isinstance(y, bool) else years_number(y)
+
+
 def card_attrs(g: list, latest=None) -> dict:
     """What the filters look at, for one card (its best row; Tier = its best location). latest = the day the
     newest jobs on the board were found (the latest scan that found any)."""
@@ -282,6 +294,7 @@ def card_attrs(g: list, latest=None) -> dict:
             "yrs": "none" if y is None else ("0-2" if y <= 2 else "3+"),
             "age": "none" if ago is None else ("7" if ago <= 7 else "14" if ago <= 14 else "old"),
             "role": first.get("role_type") or "Other", "pay": "listed" if first.get("pay") else "none",
+            "track": track_key(first.get("track")),
             "why": "cleared" if str(first.get("_reason") or "").startswith(CLEAR_WHY) else "me"}
 
 
@@ -363,6 +376,10 @@ def cards(show: str, f: dict = None, sort: str = "new"):
             pd = common.to_date(g[0].get("posted"))
             pd = pd if isinstance(pd, (dt.date, dt.datetime)) else None
             k = (-(fd.toordinal() if fd else 0), -(pd.toordinal() if pd else 0), k)
+        elif sort == "years":  # fewest years asked first (not stated after), then newest found, then your apply order
+            y = years_of(g[0])
+            fd = max((d for d in (_found(r) for r in g) if d), default=None)
+            k = (y is None, y or 0, -(fd.toordinal() if fd else 0), k)
         out.append((later, k, g))
     out.sort(key=lambda x: (x[0], x[1]))
     keep, counts = apply_filters([g for _, _, g in out], f)
@@ -392,7 +409,7 @@ def card_json(g: list, s: dict) -> dict:
         "years": first.get("years"), "fit": first.get("fit"), "fit_notes": notes, "pay": first.get("pay"),
         "requirements": first.get("requirements"), "filtered": first.get("filtered"),
         "posted": posted.isoformat() if isinstance(posted, dt.date) else None, "ago": _days_ago(posted),
-        "track": first.get("track"), "role": first.get("role_type"),
+        "track": common.track_label(first.get("track")), "role": first.get("role_type"),
         "watch": _watch_hits(f"{first.get('title')}\n{desc}", words),
         "flags": [f[0] for f in job_flags(desc, s)], "flag_tips": [f[1] for f in job_flags(desc, s)],
         "description": desc, "reason": first.get("_reason"), "when": first.get("_when"),
@@ -404,7 +421,7 @@ def card_json(g: list, s: dict) -> dict:
 
 
 # ------------------------------------------------------------------ My list (the To Apply and Applied tabs)
-LIST_FACETS = ("tier", "grp", "role")
+LIST_FACETS = ("tier", "grp", "role", "track")
 LIST_ACTIONS = {"star": ("star", "Top pick"), "unstar": ("star", "Not a top pick"), "applied": ("status", "Applied"),
                 "unapply": ("status", "Not applied"), "remove": ("status", "Not interested"),
                 "closed": ("status", "Job closed")}
@@ -451,10 +468,11 @@ def change_job(j: dict, action: str):
 def _job_attrs(j: dict, rules) -> dict:
     t = j.get("loc_tier")
     return {"tier": str(int(t)) if isinstance(t, (int, float)) else "u",
-            "grp": rules.group(j.get("company"), j.get("link")), "role": j.get("role_type") or "Other"}
+            "grp": rules.group(j.get("company"), j.get("link")), "role": j.get("role_type") or "Other",
+            "track": track_key(j.get("track"))}
 
 
-LIST_SORTS = ("fit", "referral", "added")
+LIST_SORTS = ("fit", "referral", "added", "years")
 
 
 def _norm(x) -> str:
@@ -481,6 +499,8 @@ def list_jobs(which: str, f: dict, sort: str = "fit") -> tuple:
     elif sort == "referral":
         jobs.sort(key=lambda j: (0 if rules.group(j.get("company"), j.get("link")) == "Referral" else 1,
                                  rules.job_key(j)))
+    elif sort == "years":  # fewest years asked first (not stated after), each step in the apply order
+        jobs.sort(key=lambda j: (years_of(j, "years_req") is None, years_of(j, "years_req") or 0, rules.job_key(j)))
     else:
         jobs.sort(key=rules.job_key)
     attrs = [_job_attrs(j, rules) for j in jobs]
@@ -1046,11 +1066,14 @@ button.act:hover{border-color:var(--acc)}main{max-width:980px;margin:0 auto;padd
 let tab="review",page=0,start=0,data=null,focus=0,reasons=[],ints=[];
 const $=s=>document.querySelector(s),esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const store={get(k,d){try{const v=localStorage.getItem(k);return v?JSON.parse(v):d}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
-const MINE={tier:["1","2","u"]};
+let fmore=store.get("jt_fmore",false);const T12=["1","2","u"],t12=()=>JSON.stringify([...(filt.tier||[])].sort())===JSON.stringify(T12);
 let swhy="",sq="";  // Skipped tab: who skipped (""=all, "me", "cleared") and its search
 let filt={},sort="new",fopen=store.get("jt_fopen",true),fq="";  // the board opens on everything, newest first
-const FL={found:["Found",["latest","7","old","none"],{latest:"latest scan",7:"this week",old:"older",none:"no date"}],tier:["Tier",["1","2","u","3","4"],{u:"? (unclear)"}],prio:["Priority",null,{"-":"not on Watchlist"}],grp:["Group",["Referral","Top","Other"],{}],
-yrs:["Years",["0-2","3+","none"],{none:"not stated"}],age:["Posted",["7","14","old","none"],{"7":"this week","14":"last 2 weeks",old:"older",none:"no date"}],role:["Role",null,{}],pay:["Pay",["listed","none"],{none:"not listed"}]};
+const TRACK=["Track",["eng","adj"],{eng:"Engineering",adj:"Other engineering / adjacent"}];
+const FL={tier:["Tier",["1","2","u","3","4"],{u:"? (unclear)"}],yrs:["Years",["0-2","3+","none"],{none:"not stated"}],age:["Posted",["7","14","old","none"],{"7":"this week","14":"last 2 weeks",old:"older",none:"no date"}],role:["Role",null,{}],track:TRACK,
+found:["Found",["latest","7","old","none"],{latest:"latest scan",7:"this week",old:"older",none:"no date"}],prio:["Priority",null,{"-":"not on Watchlist"}],grp:["Group",["Referral","Top","Other"],{}],pay:["Pay",["listed","none"],{none:"not listed"}]};
+const FMORE=["found","prio","grp","pay"];  // under More filters
+const ORDERS=[["new","Newest found"],["mine","My order"],["years","Fewest years"]];
 const filtered=()=>tab==="review"||tab==="greyed";
 async function api(p,b){const r=await fetch(p,b?{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(b)}:{});return r.json()}
 function msg(t){const m=$("#msg");m.textContent=t||"";m.style.display=t?"block":"none"}
@@ -1074,15 +1097,17 @@ $("#nudge").insertAdjacentHTML("afterbegin",`<div class="nudge" id="cnote">${n} 
 $("#cseen").onclick=()=>{store.set("jt_clear_seen",last);swhy="cleared";sq="";document.querySelector('.tabs button[data-t="skipped"]').click()};
 $("#cok").onclick=()=>{store.set("jt_clear_seen",last);$("#cnote").remove()}}
 function label(k,v){const m=FL[k][2];return m[v]??(k==="prio"?"P"+v:v)}
-function summary(){const on=[sort==="new"?"newest found first":"my order"].concat(Object.keys(FL).filter(k=>filt[k]&&filt[k].length).map(k=>FL[k][0]+" "+filt[k].map(v=>label(k,v)).join(", ")));if(fq)on.push(`"${fq}"`);return on.join(" · ")+(on.length===1?" · everything":"")}
+function summary(){const on=[sort==="new"?"newest found first":sort==="years"?"fewest years first":"my order"].concat(Object.keys(FL).filter(k=>filt[k]&&filt[k].length).map(k=>FL[k][0]+" "+filt[k].map(v=>label(k,v)).join(", ")));if(fq)on.push(`"${fq}"`);return on.join(" · ")+(on.length===1?" · everything":"")}
 function renderFilters(){const F=$("#filters");if(tab==="skipped")return skipBar();if(!filtered()){F.innerHTML="";$("#nudge").innerHTML="";return}const c=data.counts||{};
-const rows=Object.keys(FL).map(k=>{let vals=FL[k][1];const have=c[k]||{};if(!vals){vals=Object.keys(have).sort((a,b)=>k==="prio"?(a==="-")-(b==="-")||a-b:(have[b]-have[a]));}
+const row=k=>{let vals=FL[k][1];const have=c[k]||{};if(!vals){vals=Object.keys(have).sort((a,b)=>k==="prio"?(a==="-")-(b==="-")||a-b:(have[b]-have[a]));}
 const sel=filt[k]||[];vals=vals.filter(v=>have[v]||sel.includes(v));if(!vals.length)return"";
-return `<div class="frow"><b>${FL[k][0]}</b>${vals.map(v=>`<button class="fc${sel.includes(v)?" on":""}${have[v]?"":" zero"}" data-f="${k}" data-v="${esc(v)}">${esc(label(k,v))}<span>(${have[v]||0})</span></button>`).join("")}</div>`}).join("");
-F.innerHTML=`<details id="fbox" ${fopen?"open":""}><summary>View <span>· ${esc(summary())}</span></summary><div class="frow"><b>Views</b><button class="fc${sort==="new"&&!Object.keys(filt).some(k=>filt[k]&&filt[k].length)?" on":""}" id="fclear">Newest (everything)</button><button class="fc${sort==="mine"&&JSON.stringify(filt)===JSON.stringify(MINE)?" on":""}" id="fdef">My order (Tier 1-2)</button></div><div class="frow"><b>Sort</b><button class="fc${sort==="new"?" on":""}" data-s="new">Newest found</button><button class="fc${sort==="mine"?" on":""}" data-s="mine">My order</button></div>${rows}<div class="frow"><b>Search</b><input id="fq" placeholder="company, title or place" value="${esc(fq)}"></div><div class="hint" style="font-size:12.5px;color:var(--mut)">Tap to show only those; tap again to undo. No chip picked in a row = all of them. Numbers = jobs you'd see with your other filters.</div></details>`;
+return `<div class="frow"><b>${FL[k][0]}</b>${vals.map(v=>`<button class="fc${sel.includes(v)?" on":""}${have[v]?"":" zero"}" data-f="${k}" data-v="${esc(v)}">${esc(label(k,v))}<span>(${have[v]||0})</span></button>`).join("")}</div>`};
+const main=Object.keys(FL).filter(k=>!FMORE.includes(k)).map(row).join(""),more=FMORE.map(row).join(""),nmore=FMORE.filter(k=>filt[k]&&filt[k].length).length,any=Object.keys(filt).some(k=>filt[k]&&filt[k].length)||fq;
+F.innerHTML=`<details id="fbox" ${fopen?"open":""}><summary>View <span>· ${esc(summary())}</span></summary><div class="frow"><b>Order</b>${ORDERS.map(([k,l])=>`<button class="fc${sort===k?" on":""}" data-s="${k}">${l}</button>`).join("")}<button class="fc${t12()?" on":""}" id="ft12" title="Only Tier 1, 2 and unclear places (tap again for all tiers)">Tier 1-2</button><button class="act" id="fclear" ${any?"":"disabled"} title="Show everything again (keeps the order)">Clear filters</button></div>${main}${more?`<details id="fmore" ${fmore||nmore?"open":""}><summary>More filters${nmore?` (${nmore} on)`:""}</summary>${more}</details>`:""}<div class="frow"><b>Search</b><input id="fq" placeholder="company, title or place" value="${esc(fq)}"></div><div class="hint" style="font-size:12.5px;color:var(--mut)">Order changes only the order; your filters stay. Tap a chip to show only those; tap again to undo. No chip picked in a row = all of them. Numbers = jobs you'd see with your other filters.</div></details>`;
 $("#fbox").ontoggle=()=>{fopen=$("#fbox").open;store.set("jt_fopen",fopen)};
+if($("#fmore"))$("#fmore").ontoggle=()=>{fmore=$("#fmore").open;store.set("jt_fmore",fmore)};
 F.querySelectorAll(".fc[data-f]").forEach(b=>b.onclick=()=>{const k=b.dataset.f,v=b.dataset.v;const s=new Set(filt[k]||[]);s.has(v)?s.delete(v):s.add(v);filt[k]=[...s];refilter()});
-$("#fclear").onclick=()=>{filt={};sort="new";fq="";refilter()};$("#fdef").onclick=()=>{filt=JSON.parse(JSON.stringify(MINE));sort="mine";fq="";refilter()};
+$("#fclear").onclick=()=>{filt={};fq="";refilter()};$("#ft12").onclick=()=>{if(t12())delete filt.tier;else filt.tier=[...T12];refilter()};
 F.querySelectorAll(".fc[data-s]").forEach(b=>b.onclick=()=>{sort=b.dataset.s;refilter()});
 let tmr;$("#fq").oninput=e=>{clearTimeout(tmr);tmr=setTimeout(()=>{fq=$("#fq").value.trim();start=0;focus=0;load()},350)};
 const N=$("#nudge");N.innerHTML="";if(tab==="review"&&filt.tier&&filt.tier.length&&data.total<=5){const more=Object.entries(c.tier||{}).filter(([v,n])=>n&&!filt.tier.includes(v));
@@ -1144,15 +1169,15 @@ else if(k==="f"&&$("#fbox")){const d=$("#fbox");d.open=!d.open}
 else if(k==="e"&&el){const d=el.querySelector("details:not(#fbox)");d.open=!d.open}else if(k==="n"&&$("#next")&&!$("#next").disabled){cardNext()}else if(k==="p"&&start){cardPrev()}});
 const HELP0=$("#help").innerHTML;
 function setHelp(){$("#help").innerHTML=tab==="list"?"My list is the To Apply tab of your tracker. <b>Sort</b>: top picks (&#9733;) then Fit, then freshest (the apply order: the same as jobs.csv's Apply Rank, what the Resume Builder goes by), referrals first, or last added. <b>Group</b> filters to Referral, Top or Other companies. <b>Top pick</b> moves a job to the top; <b>Applied</b> moves it to Applied; <b>Remove</b> takes it off (not interested, or the job closed); <b>Copy posting</b> copies the full posting to paste into ChatGPT or Claude. <b>N/P</b> next/previous 5.<br>Changes go into the workbook when you press <b>Save</b> or <b>Done</b>.":HELP0}
-const LFL={tier:["Tier",["1","2","u","3","4"],{u:"? (unclear)"}],grp:["Group",["Referral","Top","Other"],{}],role:["Role",null,{}]};
+const LFL={tier:["Tier",["1","2","u","3","4"],{u:"? (unclear)"}],grp:["Group",["Referral","Top","Other"],{}],role:["Role",null,{}],track:TRACK};
 let lwhich="todo",lall=store.get("jt_lall",false),lf={},lq="",lsort=store.get("jt_lsort","fit");
-const LSORTS=[["fit","Top picks, then Fit"],["referral","Referrals first"],["added","Last added"]];if(!LSORTS.some(x=>x[0]===lsort))lsort="fit";
+const LSORTS=[["fit","Top picks, then Fit"],["referral","Referrals first"],["added","Last added"],["years","Fewest years"]];if(!LSORTS.some(x=>x[0]===lsort))lsort="fit";
 function lquery(){let q=`which=${lwhich}&page=${page}&all=${lall?1:0}&sort=${lsort}`;for(const k in LFL)if(lf[k]&&lf[k].length)q+=`&${k}=${encodeURIComponent(lf[k].join(","))}`;if(lq)q+=`&q=${encodeURIComponent(lq)}`;return q}
 async function loadList(){const my=++seq;const d=await api(`/api/list?${lquery()}`);if(my!==seq)return;data=d;if(data.error){msg(data.error);return}if(!data.jobs.length&&page>0){page--;return loadList()}pend(data);keepInput("#lq",renderListBar);renderList()}
 function renderListBar(){const c=data.counts||{},T=data.totals||{};
 const chips=Object.keys(LFL).map(k=>{let vals=LFL[k][1];const have=c[k]||{};if(!vals)vals=Object.keys(have).sort((a,b)=>have[b]-have[a]);const sel=lf[k]||[];vals=vals.filter(v=>have[v]||sel.includes(v));if(!vals.length)return"";
 return `<div class="frow"><b>${LFL[k][0]}</b>${vals.map(v=>`<button class="fc${sel.includes(v)?" on":""}${have[v]?"":" zero"}" data-lf="${k}" data-v="${esc(v)}">${esc(LFL[k][2][v]??v)}<span>(${have[v]||0})</span></button>`).join("")}</div>`}).join("");
-$("#filters").innerHTML=`<div id="lbox"><div class="frow"><b>Show</b><button class="fc${lwhich==="todo"?" on":""}" data-w="todo">To apply<span>(${T.todo??0})</span></button><button class="fc${lwhich==="applied"?" on":""}" data-w="applied">Applied<span>(${T.applied??0})</span></button><span class="gap"></span><button class="fc${lall?"":" on"}" data-all="0">5 at a time</button><button class="fc${lall?" on":""}" data-all="1">Show all</button></div>${lwhich==="todo"?`<div class="frow"><b>Sort</b>${LSORTS.map(([k,l])=>`<button class="fc${lsort===k?" on":""}" data-ls="${k}" title="${k==="fit"?"The apply order: the same as jobs.csv's Apply Rank, what the Resume Builder goes by":k==="referral"?"Jobs at your referral companies first, then the rest; each part in the apply order":""}">${l}</button>`).join("")}</div>`:""}${chips}<div class="frow"><b>Search</b><input id="lq" placeholder="company, title, place or notes" value="${esc(lq)}"></div></div>`;
+$("#filters").innerHTML=`<div id="lbox"><div class="frow"><b>Show</b><button class="fc${lwhich==="todo"?" on":""}" data-w="todo">To apply<span>(${T.todo??0})</span></button><button class="fc${lwhich==="applied"?" on":""}" data-w="applied">Applied<span>(${T.applied??0})</span></button><span class="gap"></span><button class="fc${lall?"":" on"}" data-all="0">5 at a time</button><button class="fc${lall?" on":""}" data-all="1">Show all</button></div>${lwhich==="todo"?`<div class="frow"><b>Sort</b>${LSORTS.map(([k,l])=>`<button class="fc${lsort===k?" on":""}" data-ls="${k}" title="${k==="fit"?"The apply order: the same as jobs.csv's Apply Rank, what the Resume Builder goes by":k==="referral"?"Jobs at your referral companies first, then the rest; each part in the apply order":k==="years"?"Fewest years asked first (not stated last); each step in the apply order":""}">${l}</button>`).join("")}</div>`:""}${chips}<div class="frow"><b>Search</b><input id="lq" placeholder="company, title, place or notes" value="${esc(lq)}"></div></div>`;
 $("#nudge").innerHTML="";const B=$("#lbox");
 B.querySelectorAll("[data-w]").forEach(b=>b.onclick=()=>{lwhich=b.dataset.w;page=0;loadList()});
 B.querySelectorAll("[data-ls]").forEach(b=>b.onclick=()=>{lsort=b.dataset.ls;store.set("jt_lsort",lsort);page=0;loadList()});
@@ -1165,7 +1190,7 @@ return `<button class="star${j.top?" on":""}" data-l="${j.top?"unstar":"star"}" 
 function flags(j){return (j.labels||[]).map(f=>`<span class="g lcbad" title="${esc(f[1])}">${esc(f[0])}</span>`).join("")+(j.resume?`<span class="g rb" title="A resume was made for it in the Resume Builder, but it isn't marked Submitted there">Resume built</span>`:"")+(j.same_as?`<span class="g lcbad" title="A different posting with the same title at this company: you applied to #${esc(j.same_as)}">Same title as #${esc(j.same_as)} (applied)</span>`:"")}
 function jtitle(j){return j.link?`<a href="${esc(j.link)}" target="_blank" rel="noopener">${esc(j.title)}</a>`:esc(j.title)}
 function renderList(){const L=$("#list"),N=$("#nav");if(!data.jobs.length){L.innerHTML=`<p class="help">${lwhich==="applied"?"No applied jobs here yet.":(data.totals.todo?"No jobs with these filters.":"Nothing on My list yet. Add jobs from New matches, or with + Add a job.")}</p>`;N.innerHTML="";return}
-if(lall){L.innerHTML=`<table class="ltab"><thead><tr><th></th><th>Company</th><th>Job</th><th>Fit</th><th>Tier</th><th>${lwhich==="applied"?"Applied":(lsort==="added"?"Added":"Posted")}</th><th></th></tr></thead><tbody>${data.jobs.map(j=>`<tr data-id="${esc(j.id)}"><td>${lwhich==="todo"?`<button class="tpb${j.top?" on":""}" data-l="${j.top?"unstar":"star"}" title="${j.top?"Top pick (click to make it a regular job)":"Make it a top pick"}">${j.top?"&#9733;":"&#9734;"}</button>`:""}</td><td>${esc(j.company)}</td><td>${jtitle(j)}<div class="sub">${esc(j.location||"")}${j.pay?" · "+esc(j.pay):""} ${flags(j)}</div></td><td>${j.fit??"?"}</td><td>${esc(j.tier)}</td><td>${esc(lwhich==="applied"?(j.applied||""):(lsort==="added"?(j.added||"?"):(j.posted||"?")))}</td><td class="rb">${lwhich==="applied"?(j.status==="Applied"?`<button data-l="unapply">Not applied</button>`:`<span class="sub">${esc(j.status||"")}</span> `):`<button data-l="applied">Applied</button><button data-l="remove">Remove</button>${rmBox()}`}<button data-l="copy">Copy</button></td></tr>`).join("")}</tbody></table>`;
+if(lall){L.innerHTML=`<table class="ltab"><thead><tr><th></th><th>Company</th><th>Job</th><th>Fit</th><th>Tier</th><th>${lwhich==="applied"?"Applied":(lsort==="added"?"Added":lsort==="years"?"Years":"Posted")}</th><th></th></tr></thead><tbody>${data.jobs.map(j=>`<tr data-id="${esc(j.id)}"><td>${lwhich==="todo"?`<button class="tpb${j.top?" on":""}" data-l="${j.top?"unstar":"star"}" title="${j.top?"Top pick (click to make it a regular job)":"Make it a top pick"}">${j.top?"&#9733;":"&#9734;"}</button>`:""}</td><td>${esc(j.company)}</td><td>${jtitle(j)}<div class="sub">${esc(j.location||"")}${j.pay?" · "+esc(j.pay):""} ${flags(j)}</div></td><td>${j.fit??"?"}</td><td>${esc(j.tier)}</td><td>${esc(lwhich==="applied"?(j.applied||""):(lsort==="added"?(j.added||"?"):lsort==="years"?(j.years??"not stated"):(j.posted||"?")))}</td><td class="rb">${lwhich==="applied"?(j.status==="Applied"?`<button data-l="unapply">Not applied</button>`:`<span class="sub">${esc(j.status||"")}</span> `):`<button data-l="applied">Applied</button><button data-l="remove">Remove</button>${rmBox()}`}<button data-l="copy">Copy</button></td></tr>`).join("")}</tbody></table>`;
 N.innerHTML=`<span>${data.total} job(s)</span>`;return}
 L.innerHTML=data.jobs.map(j=>`<div class="card" data-id="${esc(j.id)}"><div class="top">${j.top?`<span class="g tp">&#9733; Top pick</span>`:""}<span class="co">${esc(j.company)}</span><span class="g ${esc(j.group)}">${esc(j.group)}</span>${j.role?`<span class="g">${esc(j.role)}</span>`:""}${j.link_check?`<span class="g${/^Closed|closed once/.test(j.link_check)?" lcbad":""}">Link: ${esc(j.link_check)}</span>`:""}${flags(j)}</div>
 <div class="ti">${jtitle(j)}</div><div class="facts"><span>Fit <b>${j.fit??"?"}</b>/10</span><span>Pay <b>${esc(j.pay||"not listed")}</b></span><span>${esc(j.location||"?")} · Tier <b>${esc(j.tier)}</b></span><span>Posted <b>${j.posted?esc(j.posted)+(j.ago!=null?" ("+j.ago+"d ago)":""):"?"}</b></span>${j.deadline?`<span>Deadline <b>${esc(j.deadline)}</b></span>`:""}<span>Years <b>${esc(j.years??"not stated")}</b></span>${j.applied?`<span>Applied <b>${esc(j.applied)}</b></span>`:""}${j.added?`<span>Added <b>${esc(j.added)}</b></span>`:""}</div>

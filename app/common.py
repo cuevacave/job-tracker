@@ -246,13 +246,14 @@ SETTINGS = [
     ("watch_pay_ceiling", "Watch: grey jobs whose pay STARTS at or above", "",
      "A posting whose pay range STARTS at or above this (e.g. 160000) is usually a senior level, even when its title "
      "and years don't say so (Apple, Teradyne). Those are greyed as 'pay: starts at ...'. Blank = off.", True, None),
-    ("track_other", "Track: titles that count as PM / Customer-facing",
+    ("track_other", "Track: titles that count as other engineering / adjacent",
      "applications engineer, application engineer, field applications, field service, field engineer, sales engineer, "
-     "solutions engineer, customer engineer, customer success, technical support, product support, project manager, "
-     "product manager, program manager, product owner, technical program, project coordinator, program coordinator, "
-     "consultant, business analyst",
-     "Jobs whose title contains one of these get Track = PM / Customer; every other job is Engineering. Shown on New "
-     "Matches and your job tabs (you can type over it). For a resume builder or for sorting.", True, None),
+     "solutions engineer, customer engineer, technical sales, customer success, technical support, product support, "
+     "project manager, product manager, program manager, product owner, technical program, project coordinator, "
+     "program coordinator, program planner, global supply manager, NPI sourcing, consultant, business analyst",
+     "Jobs whose title contains one of these get Track = Other engineering / adjacent (customer-facing, program, "
+     "supply and business roles); every other job is Engineering. Shown on New Matches and your job tabs (you can type "
+     "over it), with a Track filter on My Job Board.", True, None),
     ("role_early", "Role type: Rotational / Early Career", "rotational, rotation program, early career, development program, new grad, capstone, leadership program",
      "Titles with one of these words get Role Type = Rotational / Early Career (checked first). Role types are checked top "
      "to bottom; the first that matches wins (anything else = Other).", True, None),
@@ -363,6 +364,7 @@ SETTINGS = [
 ]
 SETTING_LABELS = {s[1]: s[0] for s in SETTINGS if s[0] != H}
 LEGACY_LABELS = {"Dealbreaker words": "dealbreakers", "Role type: Systems & Integration": "role_systems",
+                 "Track: titles that count as PM / Customer-facing": "track_other",
                  "Watch: first check of a company, show postings from the last (days)": "watch_days",
                  "Watch: only show postings from the last (days)": "watch_days"}  # labels from earlier versions
 
@@ -385,7 +387,16 @@ def split_list(v) -> list:
 
 
 # Earlier default values that a newer version improved: a cell still holding the old default gets the new one.
+TRACK_ADJ = "Other engineering / adjacent"
+OLD_TRACKS = {"PM / Customer"}  # earlier names of that track: relabeled when read
+
+
+def track_label(t):
+    return TRACK_ADJ if t in OLD_TRACKS else t
+
+
 OLD_DEFAULTS = {
+    "track_other": ["applications engineer, application engineer, field applications, field service, field engineer, sales engineer, solutions engineer, customer engineer, customer success, technical support, product support, project manager, product manager, program manager, product owner, technical program, project coordinator, program coordinator, consultant, business analyst"],
     "role_systems": ["systems engineer, system engineer, systems, integration"],
     "watch_senior_words": ["Senior, Sr, Snr, Staff, Principal, Prin, Princ, Lead, Leader, Manager, Mgr, Director, Dir, "
                            "Head of, Chief, Vice President, VP, SVP, EVP, Distinguished, Fellow"],
@@ -902,6 +913,7 @@ class Tracker:
             normalize(j, self)
             star_fit(j, self.s)
             self.locate(j)
+            j["track"] = track_label(j.get("track"))
             if not j.get("track") and j.get("title"):
                 j["track"] = scoring.track_of(j["title"], self.s)
             if not j.get("role_type") and j.get("title"):
