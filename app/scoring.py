@@ -542,8 +542,8 @@ def fit(job: dict, s: dict, ai=None):
     # Dealbreakers: words checked against the TITLE only; phrases checked anywhere in the posting
     tb = [d for d in split_list(s.get("dealbreakers")) if _kw_rx(d).search(title)]
     pb = [d for d in split_list(s.get("deal_phrases")) if re.search(re.escape(d.lower()), low.lower())]
-    my_years = num(s.get("my_years"), 2)
     import reqcheck
+    my_years = reqcheck.my_years(s)
     req = reqcheck.years_required(desc, reqcheck.my_degree_level(s), s.get("watch_pref_words"))[0]
     lvl = level_score(req, my_years, title, s)
     kl = kw_lists(s)

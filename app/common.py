@@ -187,7 +187,8 @@ SETTINGS = [
      "Role Types from best to worst, groups separated by > and types within a group by commas, e.g. Design / R&D > "
      "Manufacturing & Process, Quality & Reliability, Test & Validation > Systems. The first group gets +1 Fit, the "
      "last group -2; types not listed count as the middle. Blank = off.", True, None),
-    ("my_years", "My years of experience", 2, "Count internships/co-ops. Used to check each posting's 'X+ years required'.", True, None),
+    ("my_years", "My years of experience", None, "Count internships, co-ops and grad research (most new grads have about "
+     "1). Used to check each posting's 'X+ years required' and for Fit. Blank counts as 0.", True, None),
     ("my_degree", "My highest degree", "Bachelor's", "Bachelor's, Master's or PhD. When a posting offers a shorter "
      "experience requirement for a higher degree ('BS + 5 years or MS + 3 years'), yours is used.", True, None),
     ("dealbreakers", "Dealbreaker words in the job TITLE", "", "Checked against the title only, e.g. Senior, Sr, Staff, Principal, Director, Manager", True, None),
@@ -217,10 +218,11 @@ SETTINGS = [
      "Grade 5, P4, P5, P6, L4, L5, L6, E4, E5, E6",
      "Matched as separate words ('Engineer III', 'Engineer 3', 'Level 4'); never inside other words ('V&V', '3D'). A range "
      "that starts below these levels stays in ('Engineer II/III' is kept, 'Engineer III/IV' is skipped).", True, None),
-    ("watch_max_years", "Watch: filter postings that require at least (years)", 4,
+    ("watch_max_years", "Watch: filter postings that require at least (years)", None,
      "Check Jobs reads the description of each posting that passes your title and location filters. A posting whose "
      "REQUIRED experience (preferred lines ignored, ranges use the low end, your degree's option used) is this many "
-     "years or more is filtered. 0 = off.", False, None),
+     "years or more is filtered. Blank = your years of experience + 2 (with 2 years, postings asking 4+ are filtered). "
+     "0 = off.", False, None),
     ("watch_show_filtered", "Watch: show filtered jobs on New Matches", "Yes",
      "Yes = filtered jobs still appear on New Matches, greyed and below the real matches, with the reason in the "
      "Filtered column (each appears once). No = left off; they're listed in app/debug/skipped.csv instead.", False, None),
@@ -228,15 +230,16 @@ SETTINGS = [
      "bonus, a plus, desired, desirable, ideally, ideal candidate",
      "Lines (or sections under a heading) with these words don't count as requirements.", True, None),
     ("watch_my_fields", "Watch: degree fields that count for me", "engineering, mechanical, MechE, ME, BSME, MSME, civil, "
-     "structural, aerospace, mechatronics, robotics, manufacturing, industrial, materials, biomedical, chemical, physics, "
-     "mathematics, math, quantitative field, technical field, technical degree, technical discipline, STEM",
+     "structural, aerospace, electrical, EE, BSEE, MSEE, ECE, mechatronics, robotics, manufacturing, industrial, materials, "
+     "biomedical, chemical, physics, mathematics, math, quantitative field, technical field, technical degree, "
+     "technical discipline, STEM",
      "If a posting's degree line accepts any of these (or a general one like 'engineering'), it's kept. Lowercase words "
      "match any case; words with capitals (MechE) match exactly.", True, None),
-    ("watch_other_fields", "Watch: degree fields that aren't mine", "computer science and engineering, electrical and "
-     "computer engineering, computer science, computer engineering, software engineering, electrical engineering, "
-     "information systems, information technology, computer information systems, CSE, ECE, CompE, CS, EE, CIS, MIS",
+    ("watch_other_fields", "Watch: degree fields that aren't mine", "computer science and engineering, computer science, "
+     "computer engineering, software engineering, information systems, information technology, computer information "
+     "systems, CSE, CompE, CS, CIS, MIS",
      "A posting whose degree line names ONLY these is filtered ('degree: CS only'). With 'or related field' it's kept "
-     "and labeled CS/EE-leaning. Short forms in capitals (CS, EE) match only in capitals.", True, None),
+     "and labeled CS-leaning. Short forms in capitals (CS, EE) match only in capitals.", True, None),
     ("watch_pay_filter", "Watch: filter jobs whose top pay is below my minimum", "Yes",
      "Yes = a posting that lists pay, whose TOP of range is below 'Minimum acceptable total pay', is filtered "
      "(hourly pay counts as x 2080). Postings without pay are never filtered for pay.", False, None),

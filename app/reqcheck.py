@@ -8,12 +8,13 @@ import re
 from common import split_list
 
 DEFAULT_PREF_WORDS = "preferred, nice to have, nice-to-have, bonus, a plus, desired, desirable, ideally, ideal candidate"
-DEFAULT_MY_FIELDS = ("engineering, mechanical, MechE, ME, BSME, MSME, civil, structural, aerospace, mechatronics, robotics, "
-                     "manufacturing, industrial, materials, biomedical, chemical, physics, mathematics, math, "
+DEFAULT_MY_FIELDS = ("engineering, mechanical, MechE, ME, BSME, MSME, civil, structural, aerospace, electrical, EE, BSEE, "
+                     "MSEE, ECE, mechatronics, robotics, manufacturing, industrial, materials, biomedical, chemical, "
+                     "physics, mathematics, math, "
                      "quantitative field, technical field, technical degree, technical discipline, STEM")
-DEFAULT_OTHER_FIELDS = ("computer science and engineering, electrical and computer engineering, computer science, "
-                        "computer engineering, software engineering, electrical engineering, information systems, "
-                        "information technology, computer information systems, CSE, ECE, CompE, CS, EE, CIS, MIS")
+DEFAULT_OTHER_FIELDS = ("computer science and engineering, computer science, computer engineering, software engineering, "
+                        "information systems, information technology, computer information systems, CSE, CompE, CS, "
+                        "CIS, MIS")
 
 LEVELS = {"none": 0, "high school": 0, "associate": 0, "bachelor": 1, "bachelor's": 1, "bs": 1, "master": 2,
           "master's": 2, "ms": 2, "phd": 3, "doctorate": 3}
@@ -285,6 +286,14 @@ def skill_dealbreakers(desc: str, words, pref_words=None):
     return None, ""
 
 
+def my_years(s) -> float:
+    """Settings > My years of experience; blank (not set yet) counts as 0."""
+    try:
+        return max(0.0, float(str((s or {}).get("my_years")).replace(",", ".").strip()))
+    except (TypeError, ValueError):
+        return 0.0
+
+
 def my_degree_level(s) -> int:
     v = str((s or {}).get("my_degree") or "Bachelor's").strip().lower()
     for k, lv in sorted(LEVELS.items(), key=lambda x: -len(x[0])):
@@ -322,10 +331,10 @@ def check(desc: str, s) -> dict:
     my_fields = s.get("watch_my_fields") if s.get("watch_my_fields") is not None else DEFAULT_MY_FIELDS
     other_fields = s.get("watch_other_fields") if s.get("watch_other_fields") is not None else DEFAULT_OTHER_FIELDS
     max_years = s.get("watch_max_years")
-    try:
-        max_years = int(float(max_years)) if max_years not in (None, "") else 4
+    try:  # blank = your years + 2 (2 years -> postings asking 4+ are filtered); 0 = off
+        max_years = float(max_years) if max_years not in (None, "") else my_years(s) + 2
     except (TypeError, ValueError):
-        max_years = 4
+        max_years = my_years(s) + 2
     years, ylabel, yquote = years_required(desc, my_degree_level(s), pref)
     status, named, fquote = field_check(desc, my_fields, other_fields)
     skill, squote = skill_dealbreakers(desc, s.get("watch_skill_dealbreakers"), pref)

@@ -89,6 +89,21 @@ Austin,TX,30.267,-97.743|Dallas,TX,32.777,-96.797|Houston,TX,29.760,-95.370|Atla
 Charlotte,NC,35.227,-80.843|Raleigh,NC,35.780,-78.639|Miami,FL,25.762,-80.192|Phoenix,AZ,33.448,-112.074
 Salt Lake City,UT,40.761,-111.891|Minneapolis,MN,44.978,-93.265|Columbus,OH,39.961,-82.999|Detroit,MI,42.331,-83.046
 Nashville,TN,36.163,-86.781|Portland,OR,45.515,-122.679|Albuquerque,NM,35.084,-106.651|Cheyenne,WY,41.140,-104.820
+Fort Worth,TX,32.755,-97.331|San Antonio,TX,29.424,-98.494|El Paso,TX,31.762,-106.485|Tulsa,OK,36.154,-95.993
+Fort Lauderdale,FL,26.122,-80.137|Tampa,FL,27.951,-82.457|Orlando,FL,28.538,-81.379|Jacksonville,FL,30.332,-81.656
+Melbourne,FL,28.084,-80.608|Tallahassee,FL,30.438,-84.281|Savannah,GA,32.081,-81.091|Tucson,AZ,32.222,-110.975
+Las Vegas,NV,36.170,-115.140|Reno,NV,39.530,-119.814|Boise,ID,43.615,-116.202|Spokane,WA,47.659,-117.426
+Saint Paul,MN,44.954,-93.090|Saint Louis,MO,38.627,-90.199|Kansas City,MO,39.100,-94.578|Omaha,NE,41.257,-95.935
+Des Moines,IA,41.587,-93.625|Wichita,KS,37.687,-97.330|Oklahoma City,OK,35.468,-97.516|Little Rock,AR,34.746,-92.290
+Milwaukee,WI,43.039,-87.906|Madison,WI,43.073,-89.401|Grand Rapids,MI,42.963,-85.668|Indianapolis,IN,39.768,-86.158
+Cincinnati,OH,39.103,-84.512|Cleveland,OH,41.499,-81.694|Dayton,OH,39.759,-84.192|Louisville,KY,38.253,-85.759
+Nashville,TN,36.163,-86.781|Memphis,TN,35.150,-90.049|Knoxville,TN,35.961,-83.921|Chattanooga,TN,35.046,-85.309
+Birmingham,AL,33.519,-86.810|Huntsville,AL,34.730,-86.586|Jackson,MS,32.299,-90.185|New Orleans,LA,29.951,-90.072
+Baton Rouge,LA,30.451,-91.187|Durham,NC,35.994,-78.899|Greenville,SC,34.853,-82.394|Columbia,SC,34.000,-81.035
+Charleston,SC,32.777,-79.931|Richmond,VA,37.541,-77.436|Norfolk,VA,36.851,-76.286|Virginia Beach,VA,36.853,-75.978
+Buffalo,NY,42.886,-78.878|Rochester,NY,43.157,-77.616|Syracuse,NY,43.049,-76.147|Worcester,MA,42.263,-71.802
+Sacramento,CA,38.582,-121.494|Fresno,CA,36.738,-119.787|Bakersfield,CA,35.373,-119.019|Riverside,CA,33.953,-117.396
+Anchorage,AK,61.218,-149.900|Honolulu,HI,21.307,-157.858
 """
 # Metro nicknames used by LinkedIn and others -> a representative city
 ALIASES = {
@@ -107,6 +122,9 @@ ALIASES = {
     "greater denver area": ("denver", "CO"), "colorado springs metropolitan area": ("colorado springs", "CO"),
     "greater seattle area": ("seattle", "WA"), "seattle metropolitan area": ("seattle", "WA"),
     "greater hartford": ("hartford", "CT"), "greater new haven": ("new haven", "CT"),
+    "dfw": ("dallas", "TX"), "twin cities": ("minneapolis", "MN"), "research triangle": ("raleigh", "NC"),
+    "hampton roads": ("norfolk", "VA"), "inland empire": ("riverside", "CA"), "south florida": ("miami", "FL"),
+    "central florida": ("orlando", "FL"), "space coast": ("melbourne", "FL"), "puget sound": ("seattle", "WA"),
 }
 
 
@@ -214,6 +232,25 @@ def _clean(part: str) -> str:
     return s
 
 
+START_ONLY = {"bay area", "sf bay area"}  # nicknames that only count at the start of a location
+
+
+def _metro_cores(s: str) -> list:
+    """Simpler names to try for a metro nickname, best first: 'greater houston' -> houston; 'atlanta metropolitan
+    area' -> atlanta; 'austin, texas metropolitan area' -> austin, texas; 'tampa bay area' -> tampa bay, tampa;
+    'dallas-fort worth metroplex' -> dallas-fort worth, dallas; 'greenville-spartanburg-anderson, south carolina area'
+    -> ..., greenville, south carolina."""
+    t = re.sub(r"^(?:the\s+)?(?:greater|metro|metropolitan)\s+", "", s)
+    t = re.sub(r"\s+(?:metropolitan\s+|metro\s+)?(?:area|region|metroplex|metro)$", "", t).strip(" ,-")
+    out = [t]
+    if t.endswith(" bay"):
+        out.append(t[:-4])
+    city, comma, rest = t.partition(",")
+    if "-" in city:  # several cities in one name: the first is the metro's center
+        out.append(city.split("-")[0].strip() + comma + rest)
+    return [c for c in dict.fromkeys(out) if c and c != s]
+
+
 def locate(text: str) -> list:
     """Return candidate places: dicts with state and (when known) point=(lat, lon)."""
     out = []
@@ -225,8 +262,11 @@ def locate(text: str) -> list:
         if not s:
             continue
         hit = None
+        words = " " + " ".join(s.replace(",", " ").split()) + " "  # 'San Francisco Bay Area, CA' counts too
         for alias, (c, st) in ALIASES.items():
-            if s == alias or s.startswith(alias + " ") or s.endswith(" " + alias) or f" {alias} " in f" {s} ":
+            if alias in START_ONLY and not words.startswith(f" {alias} "):
+                continue  # 'tampa bay area' / 'green bay area' aren't the San Francisco Bay Area
+            if f" {alias} " in words:
                 hit = {"state": st, "point": P.get(f"{c}|{st}"), "name": f"{c.title()}, {st}"}
                 break
         if not hit:
@@ -249,6 +289,9 @@ def locate(text: str) -> list:
             if len(matches) == 1:
                 c, st = matches[0].split("|")
                 hit = {"state": st, "point": P[matches[0]], "name": f"{c.title()}, {st}"}
+        if not hit:  # a metro nickname: 'Greater Houston', 'Atlanta Metropolitan Area', 'Dallas-Fort Worth Metroplex'
+            found = [h for h in (locate(core)[:1] for core in _metro_cores(s)) for h in h]
+            hit = next((h for h in found if h["point"]), found[0] if found else None)  # a known city beats a state
         if not hit and " - " in s:  # 'Rockford - Loves Park Campus': try each piece as a city name
             for piece in [x.strip() for x in s.split(" - ") if x.strip()]:
                 sub = locate(piece)
