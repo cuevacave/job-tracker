@@ -7,6 +7,10 @@ Output goes to app/debug/auto_scan.log (and ~/Library/Logs/JobTracker-autoscan.l
 
     app/.venv/bin/python app/auto_scan.py          scheduled run (skips if today's scan is done)
     app/.venv/bin/python app/auto_scan.py --now    run a scan now, even if one ran today
+    app/.venv/bin/python app/auto_scan.py --catchup 60 [--company NAME]
+                                                   Catch up (My Job Board > Settings): look back 60 days at every
+                                                   active company (or one), with your current settings
+My Job Board turns the schedule on and off with schedule_on() / schedule_off(), like Auto Scan.command.
 """
 from __future__ import annotations
 
@@ -29,6 +33,174 @@ LOCK = APP / "auto_scan.lock"
 LOG = APP / "debug" / "auto_scan.log"
 FALLBACK_LOG = Path.home() / "Library" / "Logs" / "JobTracker-autoscan.log"
 KEEP_LINES = 3000
+LABEL = "com.jobtracker.autoscan"
+PLIST = Path.home() / "Library" / "LaunchAgents" / f"{LABEL}.plist"
+OUT_LOG = Path.home() / "Library" / "Logs" / "JobTracker-autoscan.out.log"
+CATCHUP_START = "Catch-up started"
+
+
+def _python() -> str:
+    venv = APP / ".venv" / "bin" / "python"
+    return str(venv) if venv.exists() else sys.executable
+
+
+def _uid_target() -> str:
+    return f"gui/{os.getuid()}"
+
+
+def schedule_available() -> bool:
+    """The daily scan schedule is a macOS feature (launchd)."""
+    return sys.platform == "darwin"
+
+
+def schedule_state() -> bool:
+    """Is the automatic daily scan on (macOS launchd)?"""
+    try:
+        return subprocess.run(["launchctl", "print", f"{_uid_target()}/{LABEL}"], capture_output=True,
+                              timeout=10).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def schedule_on() -> tuple:
+    """Turn the daily scan on: the same schedule Auto Scan.command sets up (6:30 am, then :30 each hour to 9:30 pm).
+    Returns (ok, message)."""
+    try:
+        PLIST.parent.mkdir(parents=True, exist_ok=True)
+        OUT_LOG.parent.mkdir(parents=True, exist_ok=True)
+        hours = "".join(f"<dict><key>Hour</key><integer>{h}</integer><key>Minute</key><integer>30</integer></dict>"
+                        for h in range(6, 22))
+        PLIST.write_text(
+            '<?xml version="1.0" encoding="UTF-8"?>\n'
+            '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n'
+            f'<plist version="1.0"><dict><key>Label</key><string>{LABEL}</string>'
+            f'<key>ProgramArguments</key><array><string>{_python()}</string><string>{APP / "auto_scan.py"}</string></array>'
+            f'<key>WorkingDirectory</key><string>{APP}</string>'
+            f'<key>StartCalendarInterval</key><array>{hours}</array>'
+            f'<key>StandardOutPath</key><string>{OUT_LOG}</string><key>StandardErrorPath</key><string>{OUT_LOG}</string>'
+            '<key>ProcessType</key><string>Background</string></dict></plist>\n')
+        subprocess.run(["launchctl", "bootout", _uid_target(), str(PLIST)], capture_output=True, timeout=15)
+        r = subprocess.run(["launchctl", "bootstrap", _uid_target(), str(PLIST)], capture_output=True, timeout=15)
+    except (OSError, subprocess.SubprocessError) as e:
+        return False, f"Couldn't turn it on ({type(e).__name__}). Nothing changed."
+    if r.returncode != 0:
+        return False, "Couldn't turn it on (macOS refused). Nothing changed."
+    return True, "On. It runs from 6:30 am each day."
+
+
+def schedule_off() -> tuple:
+    try:
+        subprocess.run(["launchctl", "bootout", _uid_target(), str(PLIST)], capture_output=True, timeout=15)
+        PLIST.unlink(missing_ok=True)
+    except (OSError, subprocess.SubprocessError) as e:
+        return False, f"Couldn't turn it off ({type(e).__name__})."
+    return True, "Off. No scheduled scans."
+
+
+def start_catchup(days: int, company: str = "") -> tuple:
+    """Start a catch-up in the background (from My Job Board). Returns (ok, message)."""
+    if lock_held():
+        return False, "A scan is already running; try again when it's done (you'll get a notification)."
+    cmd = [_python(), str(APP / "auto_scan.py"), "--catchup", str(int(days))] + (["--company", company] if company else [])
+    try:
+        OUT_LOG.parent.mkdir(parents=True, exist_ok=True)
+        with open(OUT_LOG, "a") as out:
+            subprocess.Popen(cmd, cwd=str(APP), stdout=out, stderr=out, stdin=subprocess.DEVNULL, start_new_session=True)
+    except OSError as e:
+        return False, f"Couldn't start it ({type(e).__name__})."
+    st = load()
+    st["catchup"] = {"state": "starting", "started": dt.datetime.now().isoformat(timespec="seconds"),
+                     "company": company or "", "days": int(days)}
+    save(st)
+    return True, "Started."
+
+
+def catchup_progress() -> dict:
+    """How far a catch-up got: companies read since it started, and the last line of its log."""
+    try:
+        lines = LOG.read_text(errors="replace").splitlines()[-1500:]
+    except OSError:
+        return {"done": 0, "last": ""}
+    i = max((n for n, ln in enumerate(lines) if CATCHUP_START in ln), default=None)
+    if i is None:
+        return {"done": 0, "last": ""}
+    import re
+    rows = [ln for ln in lines[i + 1:] if re.match(r"^\[[^\]]+\]\s{2,}\S.*\([A-Za-z][\w ]*\): ", ln)]
+    return {"done": len(rows), "last": re.sub(r"^\[[^\]]+\]\s+", "", rows[-1]) if rows else ""}
+
+
+def catchup_main():
+    """--catchup DAYS [--company NAME]: started from My Job Board. Like a run-now scan, but every company read looks
+    back DAYS, and it doesn't count as today's daily scan."""
+    args = sys.argv
+    days = int(args[args.index("--catchup") + 1]) if len(args) > args.index("--catchup") + 1 else 60
+    company = args[args.index("--company") + 1] if "--company" in args and len(args) > args.index("--company") + 1 else ""
+    st = load()
+    info = st.get("catchup") or {}
+    info.update({"days": days, "company": company})
+
+    def stop(text, note=None):
+        info.update({"state": "error", "message": text, "finished": dt.datetime.now().isoformat(timespec="seconds")})
+        st["catchup"] = info
+        save(st)
+        log(f"Catch-up didn't start: {text}")
+        notify(note or text)
+
+    if lock_held():
+        return stop("a scan was already running", "A scan was already running; press Catch up again when it's done.")
+    if excel_open():
+        return stop("the tracker was open in Excel", "Close the tracker in Excel, then press Catch up again.")
+    if not online():
+        return stop("no internet connection", "Catch up needs an internet connection; try again when you're online.")
+    LOCK.write_text(str(os.getpid()))
+    awake = keep_awake()
+    info.update({"state": "running", "started": dt.datetime.now().isoformat(timespec="seconds")})
+    st["catchup"] = info
+    save(st)
+    t0 = time.time()
+    log(f"{CATCHUP_START}: the last {days} days, {company or 'every active company'}.")
+    buf = LiveLog(LOG)
+    try:
+        def no_questions(*a, **k):
+            raise EOFError
+        builtins.input = no_questions
+        sys.path.insert(0, str(APP))
+        with redirect_stdout(buf), redirect_stderr(buf):
+            import common
+            import watcher
+            tr = common.Tracker()
+            shown = watcher.run(tr, catchup=days, company=company or None)
+            tr.save()
+        buf.close()
+        found = [r for r in shown if not r.get("filtered")]
+        best = [r for r in found if r.get("loc_tier") in (1, 2)]
+        mins = (time.time() - t0) / 60
+        log(f"Catch-up finished in {mins:.0f} min: {len(found)} new match(es), {len(best)} in Tier 1-2, "
+            f"{len(shown) - len(found)} greyed.")
+        st = load()
+        info.update({"state": "done", "finished": dt.datetime.now().isoformat(timespec="seconds"),
+                     "found": len(found), "best": len(best), "greyed": len(shown) - len(found)})
+        st["catchup"] = info
+        save(st)
+        notify(f"Catch-up done: {len(found)} new match(es), {len(best)} in Tier 1-2. See New Matches."
+               if found else "Catch-up done: no new matching jobs.", "Job Tracker: catch-up")
+    except Exception:
+        buf.close()
+        log("The catch-up stopped with an error:\n" + traceback.format_exc())
+        st = load()
+        info.update({"state": "error", "message": "it stopped with an error (details: app/debug/auto_scan.log)",
+                     "finished": dt.datetime.now().isoformat(timespec="seconds")})
+        st["catchup"] = info
+        save(st)
+        notify("The catch-up hit an error. Details: app/debug/auto_scan.log")
+    finally:
+        trim_log()
+        try:
+            LOCK.unlink()
+        except OSError:
+            pass
+        if awake:
+            awake.terminate()
 
 
 def notify(msg: str, title: str = "Job Tracker"):
@@ -217,6 +389,8 @@ def sleep_report(t0: float, t1: float) -> str:
 
 
 def main():
+    if "--catchup" in sys.argv:
+        return catchup_main()
     flag = Path.home() / "Library" / "Application Support" / "JobTracker" / "run-now"  # set by Auto Scan.command
     fresh = False
     if flag.exists():  # "run now" from Auto Scan.command; a press older than 15 min (made while a scan was already
@@ -233,7 +407,8 @@ def main():
     except PermissionError:
         log("macOS didn't let the scheduled scan open the Job Tracker folder. Allow Python in System Settings > "
             "Privacy & Security > Files and Folders (or Full Disk Access).", FALLBACK_LOG)
-        notify("The automatic scan can't open your Job Tracker folder. Open Auto Scan.command for the fix.")
+        notify("The automatic scan can't open your Job Tracker folder: allow Python in System Settings > Privacy & "
+               "Security > Files and Folders.")
         return
     if st.get("last_done") == today and not now:
         return  # today's scan is done

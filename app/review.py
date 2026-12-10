@@ -679,6 +679,9 @@ def apply_now() -> dict:
         if excel_open():
             return {**status(), "message": "The tracker is open in Excel. Save and close it there (Cmd+S, Cmd+W), "
                                            "then press Save to workbook."}
+        if scan_running():
+            return {**status(), "message": "A job scan is running and would overwrite this. Your decisions are kept: "
+                                           "press Save to workbook when it's done (you'll get a notification)."}
         import watcher
         buf = io.StringIO()
         def no_questions(*a, **k):
@@ -903,6 +906,36 @@ def open_resumes() -> dict:
     return {"state": "starting", "message": "Starting the Resume Builder... its page opens in its own tab in a few seconds."}
 
 
+def scans_info() -> dict:
+    """For the Settings tab and the long-break note: the automatic scan, Catch up, and the last scan."""
+    import auto_scan
+    import watcher
+    s, _, _ = view()
+    st = auto_scan.load()
+    running = scan_running()
+    cu = st.get("catchup") or {}
+    if cu.get("state") in ("starting", "running") and not running:
+        started = cu.get("started") or ""
+        try:  # a catch-up that never got going (or a crashed one) shouldn't show as running forever
+            stale = (dt.datetime.now() - dt.datetime.fromisoformat(started)).total_seconds() > 120
+        except ValueError:
+            stale = True
+        if stale:
+            cu = {**cu, "state": "error", "message": cu.get("message") or "it didn't start (see app/debug/auto_scan.log)"}
+    active = [w for w in _VIEW["wl"] if watcher.is_active(w)]
+    checked = [d for d in (common.to_date(w.get("checked")) for w in active) if isinstance(d, dt.date)]
+    last = max(checked) if checked else None
+    ws = watcher.load_state()
+    avail = auto_scan.schedule_available()
+    return {"auto": {"available": avail, "on": auto_scan.schedule_state() if avail else False,
+                     "last_done": st.get("last_done"), "last_found": st.get("last_found")},
+            "running": running, "catchup": cu, "progress": auto_scan.catchup_progress() if cu.get("state") == "running" else {},
+            "first_days": watcher.first_days(s), "cap": int(common.num(s.get("watch_days"), 14)),
+            "companies": sorted((w.get("company") or "") for w in active if w.get("company")),
+            "last_scan": last.isoformat() if last else None,
+            "days_since": (dt.date.today() - last).days if last else None, "gap": ws.get("gap")}
+
+
 def status() -> dict:
     p = load_pending()
     return {"pending": len(p["decisions"]) + (1 if p["settings"] else 0), "excel": excel_open(),
@@ -965,6 +998,8 @@ class Handler(BaseHTTPRequestHandler):
                 reasons = [x.strip() for x in str(s.get("review_skip_reasons") or "").split(",") if x.strip()][:9]
                 ints = [x.strip() for x in str(s.get("review_interest_reasons") or "").split(",") if x.strip()][:9]
                 return self._send({k: s.get(k) for k in SETTING_KEYS} | {"reasons": reasons, "ints": ints})
+            if u.path == "/api/scans":
+                return self._send(scans_info())
             if u.path == "/api/status":
                 return self._send(status())
         except Exception as e:
@@ -985,6 +1020,16 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(list_act(body))
             if self.path == "/api/add-job":
                 return self._send(add_job_now(body))
+            if self.path == "/api/catchup":
+                import auto_scan
+                import watcher
+                s, _, _ = view()
+                ok, text = auto_scan.start_catchup(watcher.first_days(s), str(body.get("company") or ""))
+                return self._send({"ok": ok, "message": text, **scans_info()})
+            if self.path == "/api/autoscan":
+                import auto_scan
+                ok, text = auto_scan.schedule_on() if body.get("on") else auto_scan.schedule_off()
+                return self._send({"ok": ok, "message": text, **scans_info()})
             if self.path == "/api/open-resumes":
                 return self._send(open_resumes())
             if self.path == "/api/quit":
@@ -1061,7 +1106,7 @@ button.act:hover{border-color:var(--acc)}main{max-width:980px;margin:0 auto;padd
 <label class="chk"><input type="checkbox" id="a_star"> &#9733; Top pick: put it at the top of My list</label>
 <div class="btns"><button class="add" id="a_go">Add</button><button id="a_close">Close</button><span id="a_msg"></span></div></div>
 <div class="msg" id="msg"></div><div id="filters"></div><div id="nudge"></div><div id="list"></div><div class="nav" id="nav"></div>
-<p class="help" id="help">Keys: <b>A</b> add · <b>T</b> top pick (add it to the top of My list) · <b>S</b> skip (then a number for the reason, <b>O</b> to type your own, Enter for none) · <b>I</b> interesting, for a side project (reasons the same way) · <b>L</b> later · <b>J/K</b> next/previous job · <b>E</b> description · <b>N/P</b> next/previous 5 · <b>F</b> show/hide the view options<br>Your decisions are recorded as you go and written to the workbook when you press <b>Save</b> or <b>Done</b> (or close the Terminal window).</p></main>
+<p class="help" id="help">Keys: <b>O</b> open the posting · <b>A</b> add · <b>T</b> top pick (add it to the top of My list) · <b>S</b> skip (then a number for the reason, <b>O</b> to type your own, Enter for none) · <b>I</b> interesting, for a side project (reasons the same way) · <b>L</b> later · <b>J/K</b> next/previous job · <b>E</b> description · <b>N/P</b> next/previous 5 · <b>F</b> show/hide the view options<br>Your decisions are recorded as you go and written to the workbook when you press <b>Save</b> or <b>Done</b> (or close the Terminal window).</p></main>
 <script>
 let tab="review",page=0,start=0,data=null,focus=0,reasons=[],ints=[];
 const $=s=>document.querySelector(s),esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
@@ -1086,7 +1131,7 @@ function mark(text,words){let t=esc(text);for(const w of words){const re=new Reg
 function query(){let q=`show=${tab}&start=${start}&sort=${sort}`;if(filtered()){for(const k in FL)if(filt[k]&&filt[k].length)q+=`&${k}=${encodeURIComponent(filt[k].join(","))}`;if(fq)q+=`&q=${encodeURIComponent(fq)}`}else if(tab==="skipped"){if(swhy)q+=`&why=${swhy}`;if(sq)q+=`&q=${encodeURIComponent(sq)}`}return q}
 let seq=0;  // only the newest request's answer is shown (typing fast sends several)
 function keepInput(sel,fn){const o=$(sel),live=o&&document.activeElement===o?{v:o.value,s:o.selectionStart,e:o.selectionEnd}:null;fn();const n=$(sel);if(n&&live){n.value=live.v;n.focus();n.setSelectionRange(live.s,live.e)}}
-async function load(){msg("");setHelp();if(tab==="list")return loadList();if(tab==="settings"){$("#filters").innerHTML="";$("#nudge").innerHTML="";return settings()}const my=++seq;const d=await api(`/api/cards?${query()}`);if(my!==seq)return;data=d;if(data.error){msg(data.error);return}start=data.start??0;pend(data);keepInput(tab==="skipped"?"#sq":"#fq",renderFilters);render();if(tab==="review")clearNote();
+async function load(){msg("");setHelp();if(tab==="list")return loadList();if(tab==="settings"){$("#filters").innerHTML="";$("#nudge").innerHTML="";return settings()}const my=++seq;const d=await api(`/api/cards?${query()}`);if(my!==seq)return;data=d;if(data.error){msg(data.error);return}start=data.start??0;pend(data);keepInput(tab==="skipped"?"#sq":"#fq",renderFilters);render();if(tab==="review"){clearNote();breakNote()}
 if(data.wrapped)msg("That was the end of the list. Back to the top: these are the jobs you passed with Next.")}
 function skipBar(){const c=(data.counts||{}).why||{},all=(c.me||0)+(c.cleared||0);$("#nudge").innerHTML="";
 $("#filters").innerHTML=`<div id="sbox"><div class="frow"><b>Show</b>${[["","All",all],["me","Skipped by me",c.me||0],["cleared","Cleared (no decision)",c.cleared||0]].map(([v,l,n])=>`<button class="fc${swhy===v?" on":""}" data-why="${v}">${l}<span>(${n})</span></button>`).join("")}</div><div class="frow"><b>Search</b><input id="sq" placeholder="company, title, place or reason" value="${esc(sq)}"></div></div>`;
@@ -1125,14 +1170,14 @@ return `<div class="card" tabindex="0" data-i="${i}"><div class="top"><span clas
 ${c.watch.length||c.flags.length?`<div class="watch">${c.flags.map((w,i)=>`<span class="w f" title="${esc((c.flag_tips||[])[i]||"")}">${esc(w)}</span>`).join("")}${c.watch.map(w=>`<span class="w">${esc(w)}</span>`).join("")}</div>`:""}
 <div class="locs">${locs}</div>${c.requirements?`<div class="req">Requirements: ${esc(c.requirements)}</div>`:""}${c.filtered?`<div class="grey">Filtered out: ${esc(c.filtered)}</div>`:""}${c.reason!=null&&(tab==="skipped"||tab==="interesting")?`<div class="grey">${tab==="skipped"?"Skipped":"Saved"} ${esc(c.when)}${c.reason?": "+esc(c.reason):""}</div>`:""}
 ${c.fit_notes?`<div class="notes">Fit: ${esc(c.fit_notes)}</div>`:""}<details><summary>Description</summary><div class="desc">${c.description?mark(c.description,c.watch):"Not saved. Use the link above."}</div></details>
-<div class="btns">${act}</div></div>`}).join("");
+<div class="btns">${c.rows[0].link?`<button data-a="open" title="Open the job posting in a new tab">Open posting &#8599;<kbd>O</kbd></button>`:""}${act}</div></div>`}).join("");
 $("#nav").innerHTML=`<button class="act" id="prev" ${start?"":"disabled"}>Previous 5 (P)</button><span>${start+1}-${start+data.cards.length} of ${data.total} ${tab==="review"?"left to review":"jobs"}</span><button class="act" id="next" ${start+data.cards.length<data.total?"":"disabled"}>Next 5 (N)</button>`;
 $("#prev").onclick=cardPrev;$("#next").onclick=cardNext;
 document.querySelectorAll(".card[data-i]").forEach(el=>{el.onclick=e=>{setFocus(+el.dataset.i,false);const b=e.target.closest("button");if(!b)return;if(b.dataset.a)act(+el.dataset.i,b.dataset.a);if(b.dataset.o)other(+el.dataset.i);if(b.dataset.r!==undefined)choose(+el.dataset.i,b.closest(".reasons").dataset.kind,b.dataset.r)};
 el.querySelectorAll(".reasons input").forEach(inp=>inp.onkeydown=e=>{e.stopPropagation();const kind=inp.closest(".reasons").dataset.kind;if(e.key==="Enter")choose(+el.dataset.i,kind,inp.value.trim());if(e.key==="Escape"){inp.closest(".reasons").classList.remove("other")}})});setFocus(Math.min(focus,data.cards.length-1),false)}
 function setFocus(i,scroll=true){focus=Math.max(0,i);document.querySelectorAll(".card[data-i]").forEach(c=>c.classList.toggle("focus",+c.dataset.i===focus));const el=document.querySelector(`.card[data-i="${focus}"]`);if(el&&scroll)el.scrollIntoView({block:"nearest",behavior:"smooth"})}
 function keysOf(i,picked){const el=document.querySelector(`.card[data-i="${i}"]`),c=data.cards[i];if(picked&&c.rows.length>1)return[...el.querySelectorAll("input:checked")].map(x=>x.dataset.k);return c.rows.map(r=>r.key)}
-async function act(i,a){const el=document.querySelector(`.card[data-i="${i}"]`);if(!el||el.classList.contains("done"))return;
+async function act(i,a){const el=document.querySelector(`.card[data-i="${i}"]`);if(a==="open"){const c=data.cards[i],r=c&&(c.rows.find(x=>{const b=el&&el.querySelector(`input[data-k="${CSS.escape(x.key)}"]`);return b&&b.checked})||c.rows[0]);if(r&&r.link)window.open(r.link,"_blank","noopener");return}if(!el||el.classList.contains("done"))return;
 if(a==="skip"||a==="interesting"){el.querySelectorAll(".reasons").forEach(r=>r.classList.toggle("on",r.dataset.kind===a));el.dataset.asking=a;return}
 const all=keysOf(i,false);let st;if(a==="add"||a==="star"){const pick=keysOf(i,true);if(!pick.length){msg("Tick at least one location to add.");return}st=await api("/api/decide",{action:"add",keys:all,add:pick,star:a==="star"})}
 else st=await api("/api/decide",{action:a,keys:all});done(el,st)}
@@ -1141,7 +1186,7 @@ async function choose(i,kind,r){const el=document.querySelector(`.card[data-i="$
 async function done(el,st){el.classList.add("done");pend(st);const left=[...document.querySelectorAll(".card[data-i]")].filter(c=>!c.classList.contains("done"));
 if(left.length){setFocus(+left[0].dataset.i);return}focus=0;await load();window.scrollTo({top:0,behavior:"smooth"})}
 function days(v){const x=parseInt(v,10);return isNaN(x)?null:Math.max(0,x)}
-async function settings(){const s=await api("/api/settings");$("#nav").innerHTML="";$("#list").innerHTML=`<div class="card set">
+async function settings(){const s=await api("/api/settings");$("#nav").innerHTML="";$("#list").innerHTML=`<div class="card set" id="scanbox"></div><div class="card set">
 <label>Referral companies</label><textarea id="s_ref" rows="2">${esc(s.apply_referral||"")}</textarea>
 <label>Top companies</label><textarea id="s_top" rows="4">${esc(s.apply_top||"")}</textarea><div class="hint">Comma-separated. These set each job's Group (a filter here, Apply Group in jobs.csv); they don't change the order. Every other company is Other.</div>
 <label>Watch-out words</label><textarea id="s_watch" rows="3">${esc(s.review_watch_outs||"")}</textarea><div class="hint">Highlighted on each job (never hidden).</div>
@@ -1151,7 +1196,30 @@ async function settings(){const s=await api("/api/settings");$("#nav").innerHTML
 <label>Skip reasons</label><textarea id="s_reasons" rows="2">${esc(s.review_skip_reasons||"")}</textarea><div class="hint">Offered when you skip (keys 1-9). "Other" always lets you type one.</div>
 <label>Interesting reasons</label><textarea id="s_ints" rows="2">${esc(s.review_interest_reasons||"")}</textarea><div class="hint">Offered when you mark a job Interesting (key I, then 1-9).</div>
 <div class="btns"><button class="add" id="s_save">Save settings</button></div></div>`;
-$("#s_save").onclick=async()=>{const st=await api("/api/settings",{apply_referral:$("#s_ref").value,apply_top:$("#s_top").value,review_watch_outs:$("#s_watch").value,review_no_relo:$("#s_relo").value,review_clearance:$("#s_clear").value,review_skip_reasons:$("#s_reasons").value,review_interest_reasons:$("#s_ints").value,review_clear_far:days($("#s_cfar").value),review_clear_days:days($("#s_cdays").value)});pend(st);const s2=await api("/api/settings");reasons=s2.reasons||[];ints=s2.ints||[];msg("Settings recorded; they go into the workbook with your next Save.")}}
+$("#s_save").onclick=async()=>{const st=await api("/api/settings",{apply_referral:$("#s_ref").value,apply_top:$("#s_top").value,review_watch_outs:$("#s_watch").value,review_no_relo:$("#s_relo").value,review_clearance:$("#s_clear").value,review_skip_reasons:$("#s_reasons").value,review_interest_reasons:$("#s_ints").value,review_clear_far:days($("#s_cfar").value),review_clear_days:days($("#s_cdays").value)});pend(st);const s2=await api("/api/settings");reasons=s2.reasons||[];ints=s2.ints||[];msg("Settings recorded; they go into the workbook with your next Save.")};renderScans()}
+let scans=null,scanTimer=null;
+const isRun=sc=>sc&&sc.catchup&&(sc.catchup.state==="running"||sc.catchup.state==="starting");
+const when=x=>String(x||"").replace("T"," ").slice(0,16);
+const nco=n=>`${n} compan${n===1?"y":"ies"}`;
+function progress(sc){const c=sc.catchup||{},tot=c.company?1:sc.companies.length;return `Catching up${c.company?" on "+esc(c.company):""} (the last ${esc(c.days||sc.first_days)} days): ${Math.min(sc.progress.done||0,tot)} of ${nco(tot)} read${sc.progress.last?` · <span class="sub">${esc(sc.progress.last)}</span>`:""}. You'll get a notification when it's done; the new jobs appear on New matches.`}
+async function getScans(){scans=await api("/api/scans");return scans}
+function scansHTML(sc){const c=sc.catchup||{},run=isRun(sc);
+const auto=sc.auto.available?`<label>Automatic daily scan</label><div><b>${sc.auto.on?"On":"Off"}</b> <button class="act" id="s_auto">${sc.auto.on?"Turn off":"Turn on"}</button></div><div class="hint">Scans every active company once a day, from 6:30 am. If your Mac is asleep or the tracker is open in Excel, it tries again each hour until 9:30 pm. ${sc.auto.last_done?`Last automatic scan: ${esc(sc.auto.last_done)}${sc.auto.last_found!=null?` (${esc(sc.auto.last_found)} new)`:""}. `:""}The first time it runs, macOS may ask whether Python can open this folder: click Allow.</div>`:"";
+const last=sc.last_scan?`Last scan: ${esc(sc.last_scan)}${sc.days_since?` (${sc.days_since} day${sc.days_since>1?"s":""} ago)`:" (today)"}.`:"No scan yet.";
+const line=run?`<div class="nudge">${progress(sc)}</div>`:c.state==="done"?`<div class="hint">Last catch-up, ${esc(when(c.finished))}: ${esc(c.found)} new match(es), ${esc(c.best)} in Tier 1-2.</div>`:c.state==="error"?`<div class="hint">The last catch-up didn't finish: ${esc(c.message||"")}.</div>`:"";
+return `<h3 style="margin:0 0 6px">Scans</h3>${auto}<label>Catch up on the last ${sc.first_days} days</label><div><select id="s_cuco"><option value="">All companies</option>${sc.companies.map(x=>`<option>${esc(x)}</option>`).join("")}</select> <button class="act" id="s_cu" ${run||sc.running?"disabled":""}>Catch up</button>${sc.running&&!run?` <span class="sub">(a scan is running)</span>`:""}</div><div class="hint">Checks postings from the last ${sc.first_days} days that are still open, with your current settings. Use it after changing keywords, skip words or places, or after a long break. Jobs you've already been shown, skipped or saved aren't repeated. ${last} It runs in the background: keep the tracker closed in Excel until it's done.</div>${line}`}
+async function renderScans(){const sc=await getScans(),B=$("#scanbox");if(!B||tab!=="settings")return;B.innerHTML=scansHTML(sc);
+if($("#s_auto"))$("#s_auto").onclick=async()=>{$("#s_auto").disabled=true;const r=await api("/api/autoscan",{on:!sc.auto.on});msg(r.message||"");renderScans()};
+$("#s_cu").onclick=async()=>{$("#s_cu").disabled=true;const r=await api("/api/catchup",{company:$("#s_cuco").value});msg(r.ok?"Catch-up started. You'll get a notification when it's done; the new jobs appear on New matches.":r.message);renderScans()};
+clearTimeout(scanTimer);if(isRun(sc))scanTimer=setTimeout(renderScans,4000)}
+async function breakNote(){if(!scans||isRun(scans))await getScans();const sc=scans,run=isRun(sc);let t="",key="";
+if(run)t=progress(sc);
+else if(sc.gap){t=`A scan on ${esc(sc.gap.date)} came after a long break, so postings older than ${esc(sc.gap.days)} days weren't checked at ${nco(sc.gap.companies)}.`;key="gap "+sc.gap.date}
+else if(sc.days_since!=null&&sc.days_since>sc.cap){t=`The last scan was ${sc.days_since} days ago, so newer postings haven't been checked.`;key="since "+sc.last_scan}
+if(!t||(key&&store.get("jt_break_ok","")===key))return;
+$("#nudge").insertAdjacentHTML("afterbegin",`<div class="nudge" id="bnote">${t}${run?"":`<button class="act" id="bcu">Catch up on the last ${sc.first_days} days</button><button class="act" id="bok">OK</button>`}</div>`);
+if($("#bcu"))$("#bcu").onclick=async()=>{$("#bcu").disabled=true;const r=await api("/api/catchup",{company:""});scans=null;msg(r.ok?"Catch-up started. You'll get a notification when it's done; the new jobs appear here.":r.message);load()};
+if($("#bok"))$("#bok").onclick=()=>{store.set("jt_break_ok",key);$("#bnote").remove()}}
 document.querySelectorAll(".tabs button").forEach(b=>b.onclick=()=>{document.querySelectorAll(".tabs button").forEach(x=>x.classList.toggle("on",x===b));tab=b.dataset.t;page=0;start=0;focus=0;load()});
 if($("#resumes"))$("#resumes").onclick=async e=>{e.preventDefault();const w=window.open("about:blank","_blank");const r=await api("/api/open-resumes",{});
 if(r.state==="running"){if(w)w.location.href=r.url;else window.open(r.url,"_blank")}else{if(w)w.close();msg(r.message)}};
@@ -1164,11 +1232,11 @@ if(r.ok){["#a_url","#a_text","#a_title","#a_co"].forEach(s=>$(s).value="");$("#a
 $("#save").onclick=async()=>{if(await save(false)){const t=$("#msg").textContent;await load();msg(t)}};$("#quit").onclick=()=>save(true);
 document.addEventListener("keydown",e=>{if(tab==="list"){listKey(e);return}if(!data||!data.cards||tab==="settings"||e.metaKey||e.ctrlKey||e.target.matches("input,textarea"))return;const k=e.key.toLowerCase();const el=document.querySelector(`.card[data-i="${focus}"]`);
 if(el&&el.dataset.asking){const kind=el.dataset.asking,list=kind==="skip"?reasons:ints;if(/^[1-9]$/.test(k)&&list[+k-1]){choose(focus,kind,list[+k-1]);e.preventDefault()}else if(k==="o"){other(focus);e.preventDefault()}else if(k==="enter"){choose(focus,kind,"");e.preventDefault()}else if(k==="escape"){delete el.dataset.asking;el.querySelectorAll(".reasons").forEach(r=>r.classList.remove("on"))}return}
-if(k==="a")act(focus,"add");else if(k==="t")act(focus,"star");else if(k==="s")act(focus,"skip");else if(k==="i")act(focus,"interesting");else if(k==="l")act(focus,"later");else if(k==="j")setFocus(Math.min(focus+1,data.cards.length-1));else if(k==="k")setFocus(focus-1);
+if(k==="o")act(focus,"open");else if(k==="a")act(focus,"add");else if(k==="t")act(focus,"star");else if(k==="s")act(focus,"skip");else if(k==="i")act(focus,"interesting");else if(k==="l")act(focus,"later");else if(k==="j")setFocus(Math.min(focus+1,data.cards.length-1));else if(k==="k")setFocus(focus-1);
 else if(k==="f"&&$("#fbox")){const d=$("#fbox");d.open=!d.open}
 else if(k==="e"&&el){const d=el.querySelector("details:not(#fbox)");d.open=!d.open}else if(k==="n"&&$("#next")&&!$("#next").disabled){cardNext()}else if(k==="p"&&start){cardPrev()}});
 const HELP0=$("#help").innerHTML;
-function setHelp(){$("#help").innerHTML=tab==="list"?"My list is the To Apply tab of your tracker. <b>Sort</b>: top picks (&#9733;) then Fit, then freshest (the apply order: the same as jobs.csv's Apply Rank, what the Resume Builder goes by), referrals first, or last added. <b>Group</b> filters to Referral, Top or Other companies. <b>Top pick</b> moves a job to the top; <b>Applied</b> moves it to Applied; <b>Remove</b> takes it off (not interested, or the job closed); <b>Copy posting</b> copies the full posting to paste into ChatGPT or Claude. <b>N/P</b> next/previous 5.<br>Changes go into the workbook when you press <b>Save</b> or <b>Done</b>.":HELP0}
+function setHelp(){$("#help").innerHTML=tab==="list"?"My list is the To Apply tab of your tracker. <b>Sort</b>: top picks (&#9733;) then Fit, then freshest (the apply order: the same as jobs.csv's Apply Rank, what the Resume Builder goes by), referrals first, or last added. <b>Group</b> filters to Referral, Top or Other companies. <b>Top pick</b> moves a job to the top; <b>Applied</b> moves it to Applied; <b>Not interested</b> or <b>Job closed / expired</b> takes it off (to the Closed tab); <b>Open posting</b> opens the job's page; <b>Copy posting</b> copies the full posting to paste into ChatGPT or Claude. <b>N/P</b> next/previous 5.<br>Changes go into the workbook when you press <b>Save</b> or <b>Done</b>.":HELP0}
 const LFL={tier:["Tier",["1","2","u","3","4"],{u:"? (unclear)"}],grp:["Group",["Referral","Top","Other"],{}],role:["Role",null,{}],track:TRACK};
 let lwhich="todo",lall=store.get("jt_lall",false),lf={},lq="",lsort=store.get("jt_lsort","fit");
 const LSORTS=[["fit","Top picks, then Fit"],["referral","Referrals first"],["added","Last added"],["years","Fewest years"]];if(!LSORTS.some(x=>x[0]===lsort))lsort="fit";
@@ -1184,13 +1252,14 @@ B.querySelectorAll("[data-ls]").forEach(b=>b.onclick=()=>{lsort=b.dataset.ls;sto
 B.querySelectorAll("[data-all]").forEach(b=>b.onclick=()=>{lall=b.dataset.all==="1";store.set("jt_lall",lall);page=0;loadList()});
 B.querySelectorAll("[data-lf]").forEach(b=>b.onclick=()=>{const k=b.dataset.lf,v=b.dataset.v;const s=new Set(lf[k]||[]);s.has(v)?s.delete(v):s.add(v);lf[k]=[...s];page=0;loadList()});
 let tmr;$("#lq").oninput=e=>{clearTimeout(tmr);tmr=setTimeout(()=>{lq=$("#lq").value.trim();page=0;loadList()},350)}}
-function rmBox(){return `<span class="reasons" data-kind="remove"><button data-l="remove!">Not interested</button><button data-l="closed">Job closed</button><button data-l="cancel">Cancel</button></span>`}
-function lbtns(j){if(lwhich==="applied")return `${j.status==="Applied"?`<button data-l="unapply" title="Marked applied by mistake? Move it back to To apply">Not applied</button>`:`<span class="g">${esc(j.status||"")}</span>`}<button data-l="copy">Copy posting</button>`;
-return `<button class="star${j.top?" on":""}" data-l="${j.top?"unstar":"star"}" title="${j.top?"Make it a regular job again":"Move it to the top of My list"}">${j.top?"Not a top pick":"&#9733; Top pick"}</button><button class="add" data-l="applied">Applied</button><button class="skip" data-l="remove">Remove</button><button data-l="copy" title="Copy the full posting, to paste into ChatGPT or Claude">Copy posting</button>${rmBox()}`}
+const OUT=`<button class="skip" data-l="remove!" title="Not for you: it leaves My list (saved as Skipped on the Closed tab)">Not interested</button><button data-l="closed" title="The posting is closed or expired: it leaves My list (saved as Expired on the Closed tab)">Job closed / expired</button>`;
+function openBtn(j){return j.link?`<button data-l="open" title="Open the job posting in a new tab">Open posting &#8599;</button>`:""}
+function lbtns(j){if(lwhich==="applied")return `${j.status==="Applied"?`<button data-l="unapply" title="Marked applied by mistake? Move it back to To apply">Not applied</button>`:`<span class="g">${esc(j.status||"")}</span>`}${openBtn(j)}<button data-l="copy">Copy posting</button>`;
+return `<button class="star${j.top?" on":""}" data-l="${j.top?"unstar":"star"}" title="${j.top?"Make it a regular job again":"Move it to the top of My list"}">${j.top?"Not a top pick":"&#9733; Top pick"}</button><button class="add" data-l="applied">Applied</button>${OUT}${openBtn(j)}<button data-l="copy" title="Copy the full posting, to paste into ChatGPT or Claude">Copy posting</button>`}
 function flags(j){return (j.labels||[]).map(f=>`<span class="g lcbad" title="${esc(f[1])}">${esc(f[0])}</span>`).join("")+(j.resume?`<span class="g rb" title="A resume was made for it in the Resume Builder, but it isn't marked Submitted there">Resume built</span>`:"")+(j.same_as?`<span class="g lcbad" title="A different posting with the same title at this company: you applied to #${esc(j.same_as)}">Same title as #${esc(j.same_as)} (applied)</span>`:"")}
 function jtitle(j){return j.link?`<a href="${esc(j.link)}" target="_blank" rel="noopener">${esc(j.title)}</a>`:esc(j.title)}
 function renderList(){const L=$("#list"),N=$("#nav");if(!data.jobs.length){L.innerHTML=`<p class="help">${lwhich==="applied"?"No applied jobs here yet.":(data.totals.todo?"No jobs with these filters.":"Nothing on My list yet. Add jobs from New matches, or with + Add a job.")}</p>`;N.innerHTML="";return}
-if(lall){L.innerHTML=`<table class="ltab"><thead><tr><th></th><th>Company</th><th>Job</th><th>Fit</th><th>Tier</th><th>${lwhich==="applied"?"Applied":(lsort==="added"?"Added":lsort==="years"?"Years":"Posted")}</th><th></th></tr></thead><tbody>${data.jobs.map(j=>`<tr data-id="${esc(j.id)}"><td>${lwhich==="todo"?`<button class="tpb${j.top?" on":""}" data-l="${j.top?"unstar":"star"}" title="${j.top?"Top pick (click to make it a regular job)":"Make it a top pick"}">${j.top?"&#9733;":"&#9734;"}</button>`:""}</td><td>${esc(j.company)}</td><td>${jtitle(j)}<div class="sub">${esc(j.location||"")}${j.pay?" · "+esc(j.pay):""} ${flags(j)}</div></td><td>${j.fit??"?"}</td><td>${esc(j.tier)}</td><td>${esc(lwhich==="applied"?(j.applied||""):(lsort==="added"?(j.added||"?"):lsort==="years"?(j.years??"not stated"):(j.posted||"?")))}</td><td class="rb">${lwhich==="applied"?(j.status==="Applied"?`<button data-l="unapply">Not applied</button>`:`<span class="sub">${esc(j.status||"")}</span> `):`<button data-l="applied">Applied</button><button data-l="remove">Remove</button>${rmBox()}`}<button data-l="copy">Copy</button></td></tr>`).join("")}</tbody></table>`;
+if(lall){L.innerHTML=`<table class="ltab"><thead><tr><th></th><th>Company</th><th>Job</th><th>Fit</th><th>Tier</th><th>${lwhich==="applied"?"Applied":(lsort==="added"?"Added":lsort==="years"?"Years":"Posted")}</th><th></th></tr></thead><tbody>${data.jobs.map(j=>`<tr data-id="${esc(j.id)}"><td>${lwhich==="todo"?`<button class="tpb${j.top?" on":""}" data-l="${j.top?"unstar":"star"}" title="${j.top?"Top pick (click to make it a regular job)":"Make it a top pick"}">${j.top?"&#9733;":"&#9734;"}</button>`:""}</td><td>${esc(j.company)}</td><td>${jtitle(j)}<div class="sub">${esc(j.location||"")}${j.pay?" · "+esc(j.pay):""} ${flags(j)}</div></td><td>${j.fit??"?"}</td><td>${esc(j.tier)}</td><td>${esc(lwhich==="applied"?(j.applied||""):(lsort==="added"?(j.added||"?"):lsort==="years"?(j.years??"not stated"):(j.posted||"?")))}</td><td class="rb">${lwhich==="applied"?(j.status==="Applied"?`<button data-l="unapply">Not applied</button>`:`<span class="sub">${esc(j.status||"")}</span> `):`<button data-l="applied">Applied</button>${OUT}`}${j.link?`<button data-l="open" title="Open the job posting">Open &#8599;</button>`:""}<button data-l="copy">Copy</button></td></tr>`).join("")}</tbody></table>`;
 N.innerHTML=`<span>${data.total} job(s)</span>`;return}
 L.innerHTML=data.jobs.map(j=>`<div class="card" data-id="${esc(j.id)}"><div class="top">${j.top?`<span class="g tp">&#9733; Top pick</span>`:""}<span class="co">${esc(j.company)}</span><span class="g ${esc(j.group)}">${esc(j.group)}</span>${j.role?`<span class="g">${esc(j.role)}</span>`:""}${j.link_check?`<span class="g${/^Closed|closed once/.test(j.link_check)?" lcbad":""}">Link: ${esc(j.link_check)}</span>`:""}${flags(j)}</div>
 <div class="ti">${jtitle(j)}</div><div class="facts"><span>Fit <b>${j.fit??"?"}</b>/10</span><span>Pay <b>${esc(j.pay||"not listed")}</b></span><span>${esc(j.location||"?")} · Tier <b>${esc(j.tier)}</b></span><span>Posted <b>${j.posted?esc(j.posted)+(j.ago!=null?" ("+j.ago+"d ago)":""):"?"}</b></span>${j.deadline?`<span>Deadline <b>${esc(j.deadline)}</b></span>`:""}<span>Years <b>${esc(j.years??"not stated")}</b></span>${j.applied?`<span>Applied <b>${esc(j.applied)}</b></span>`:""}${j.added?`<span>Added <b>${esc(j.added)}</b></span>`:""}</div>
@@ -1204,7 +1273,7 @@ async function copyPosting(id){const get=()=>api(`/api/posting?id=${encodeURICom
 try{if(window.ClipboardItem&&navigator.clipboard&&navigator.clipboard.write){await navigator.clipboard.write([new ClipboardItem({"text/plain":get().then(t=>new Blob([t],{type:"text/plain"}))})])}else{await navigator.clipboard.writeText(await get())}
 msg("Posting copied. Paste it into ChatGPT, Claude or your notes to tailor your resume.")}catch(e){const t=await get();const m=$("#msg");m.innerHTML=`Couldn't copy it automatically. Press Cmd+C now (the text is selected):<textarea id="cpy" rows="6" style="width:100%">${esc(t)}</textarea>`;m.style.display="block";const a=$("#cpy");a.focus();a.select()}}
 $("#list").addEventListener("click",async e=>{if(tab!=="list")return;const b=e.target.closest("button[data-l]");if(!b)return;const el=b.closest("[data-id]");const id=el.dataset.id,a=b.dataset.l;
-if(a==="copy")return copyPosting(id);if(a==="remove"){el.querySelector(".reasons").classList.add("on");return}if(a==="cancel"){el.querySelector(".reasons").classList.remove("on");return}
+if(a==="copy")return copyPosting(id);if(a==="open"){const jj=data.jobs.find(x=>String(x.id)===String(id));if(jj&&jj.link)window.open(jj.link,"_blank","noopener");return}
 const act=a==="remove!"?"remove":a;const j=data.jobs.find(x=>String(x.id)===String(id))||{};const st=await api("/api/list-act",{id,action:act});if(st.error){msg(st.error);return}pend(st);await loadList();
 const what={applied:"Marked applied",remove:"Removed (not interested)",closed:"Removed (job closed)",unapply:"Moved back to To apply",star:"Top pick",unstar:"No longer a top pick"}[act];
 undoMsg(`${what}: ${j.title} @ ${j.company}.`,id,(act==="star"||act==="unstar")?"star":"status")});

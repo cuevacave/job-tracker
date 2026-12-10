@@ -338,9 +338,11 @@ SETTINGS = [
      "Elsewhere (rest of the US), Outside US. Every match is labeled in the Area column. Postings with unclear "
      "locations are always shown.", False, None),
     ("watch_days", "Watch: scan window (days)", 14,
-     "How far back a big company's first scan looks, and the most any later scan looks back. After the first scan, "
-     "each scan covers the days since that company was last scanned (+2), at least 7. Postings without a date are "
-     "always checked.", False, None),
+     "The most a daily scan looks back. Each scan covers the days since that company was last scanned (+2), at "
+     "least 7. Postings without a date are always checked.", False, None),
+    ("watch_first_days", "Watch: first scan looks back (days)", 60,
+     "A company's first scan checks the postings from this many days back (a small company: all of them), so jobs "
+     "posted before you added it aren't missed. Catch up on My Job Board > Settings uses it too.", False, None),
     ("watch_small", "Watch: small company (up to this many postings)", 60,
      "A small company's FIRST scan shows every matching job that's still open, however old (big companies keep "
      "old postings open, so their first scan uses the scan window). Tip: clear a company's Last checked cell to "

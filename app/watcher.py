@@ -1623,12 +1623,18 @@ HTML_SYSTEMS = {"Apple", "Google", "SuccessFactors", "Phenom", "iCIMS", "Payloci
                 "Breezy", "Arup"}
 
 
+def first_days(s) -> int:
+    """Settings > Watch: first scan looks back (days): a company's first scan, and Catch up. Default 60."""
+    return max(MIN_WINDOW, int(num(s.get("watch_first_days"), 60)))
+
+
 def window_for(w, s):
-    """(days to look back, gap note). First scan: the scan window. Later: days since last scan + 2, between 7 and it."""
+    """(days to look back, gap note). First scan: Watch: first scan looks back (60). Later: days since the last scan
+    + 2, between 7 and the scan window (14)."""
     cap = int(num(s.get("watch_days"), 14))
     last = to_date(w.get("checked"))
     if not isinstance(last, dt.date):
-        return cap, ""
+        return first_days(s), ""
     gap = max(0, (today() - last).days)
     if gap + 2 > cap:
         return cap, f" (gap: last scanned {gap} days ago, so postings older than {cap} days weren't checked)"
@@ -1879,8 +1885,10 @@ def write_titles(log: list):
         pass
 
 
-def run(tr, interactive=True, priorities=None, area=None, deep=None, resume=False):
+def run(tr, interactive=True, priorities=None, area=None, deep=None, resume=False, catchup=None, company=None):
     """Scan the Watchlist. priorities = a set like {1} or {1, 2}; None = every active company.
+    catchup = days: look back this far at every company read (Catch up on My Job Board), not just since the last scan;
+    jobs you've been shown, skipped or saved aren't repeated. company = exact Watchlist name: only that company.
     resume = only the companies today's earlier runs couldn't read (the automatic scan's hourly retries).
     area = part of an area name (e.g. 'boston'): only matches there are listed.
     deep = part of a company name: scan just that company (even if paused) for every open matching job, any age."""
@@ -1937,18 +1945,25 @@ def run(tr, interactive=True, priorities=None, area=None, deep=None, resume=Fals
         here = place(loc)
         return here is None or any(tp is None or tp == here for tp in same)
     small = int(num(s.get("watch_small"), 60))
-    found, cands, companies, titles_log, partial = [], [], [], [], []
+    found, cands, companies, titles_log, partial, gaps = [], [], [], [], [], []
 
     if deep:
         active = [w for w in wl if w.get("url") and deep.lower() in str(w.get("company") or "").lower()]
         if not active:
             print(f"  No company on your Watchlist has '{deep}' in its name.")
+    elif company:
+        active = [w for w in wl if w.get("url") and str(w.get("company") or "").strip().lower() == company.strip().lower()]
+        if not active:
+            print(f"  No company called '{company}' on your Watchlist.")
     else:
         active = [w for w in wl if is_active(w) and (priorities is None or sheets.priority_of(w) in priorities)]
         if not [w for w in wl if is_active(w)]:
             print("  Your Watchlist tab has no active companies yet. Add a company and its careers link there.")
         elif not active:
             print(f"  No active companies with priority {', '.join(map(str, sorted(priorities or [])))}.")
+        if catchup:
+            print(f"  Catch-up: postings from the last {catchup} days at {len(active)} compan{'ies' if len(active) != 1 else 'y'}"
+                  f" (jobs you've already been shown, skipped or saved aren't repeated).")
         if resume:
             left = set(unfinished_today(tr, st))
             active = [w for w in active if (w.get("company") or w["url"]) in left]
@@ -1988,9 +2003,13 @@ def run(tr, interactive=True, priorities=None, area=None, deep=None, resume=Fals
         kw_last = _iso(co_prev.get("kw_pass") or "")
         kw_due = sysname not in ("Workday", "Apple", "Google") or not isinstance(kw_last, dt.date) or \
             (today() - kw_last).days >= KEYWORD_PASS_DAYS
-        walk_only = not kw_due and not deep
+        walk_only = not kw_due and not deep and not catchup
         if kw_due and window is not None and sysname in ("Workday", "Apple", "Google"):
             window = max(window, int(num(s.get("watch_days"), 14)))  # the weekly keyword pass looks back the full window
+        if gap_note.startswith(" (gap:"):
+            gaps.append(name)
+        if catchup and window is not None:
+            window, gap_note = max(window, int(catchup)), f" (catch-up: postings from the last {max(window, int(catchup))} days)"
         if deep:
             window, gap_note = None, " (deep scan: every open matching job, any age)"
         extra, only = parse_keywords(w.get("keywords"))
@@ -2007,7 +2026,7 @@ def run(tr, interactive=True, priorities=None, area=None, deep=None, resume=Fals
             CTX.walk_only, CTX.debug_tag = spec["walk_only"], spec["debug_tag"]
             CTX.d = {"note": {}, "board": {}, "walk": {}}  # a partial read belongs to this company only
             t0 = time.time()
-            CTX.deadline = None if deep else t0 + COMPANY_MINUTES * 60
+            CTX.deadline = None if deep else t0 + COMPANY_MINUTES * 60 * (3 if catchup else 1)
             try:
                 posts, err = FETCH[spec["sysname"]](spec["params"], spec["search"]), None
             except Exception as e:  # noqa: BLE001 - reported per company below
@@ -2223,6 +2242,10 @@ def run(tr, interactive=True, priorities=None, area=None, deep=None, resume=Fals
     sheets.write_watchlist(tr.wb, wl)
     fill_columns(tr, rows)
     sheets.write_new_matches(tr.wb, rows, n_new=sum(1 for r in found if not r.get("filtered")))
+    if catchup and not company:
+        st.pop("gap", None)  # caught up: the board's "long break" note goes away
+    elif gaps and not deep and not catchup:  # a scan after a long break: older postings weren't checked
+        st["gap"] = {"date": today().isoformat(), "companies": len(gaps), "days": int(num(s.get("watch_days"), 14))}
     save_state(st)
     return found
 

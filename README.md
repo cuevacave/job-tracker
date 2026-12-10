@@ -168,8 +168,9 @@ All the lists are on Settings under **JOB WATCHER** (filter years, degree fields
 | Last checked / Last result | When it was scanned and what happened ("290 postings scanned, 3 new matches") |
 
 **How far back it looks:**
-- **A company's first scan:** for a small company (60 postings or fewer), every matching job that's still open; for a big company, the last 14 days.
-- **Later scans:** the days since that company's last scan, plus 2, between 3 and 14.
+- **A company's first scan:** for a small company (60 postings or fewer), every matching job that's still open; for a big company, the last **60 days** (**Watch: first scan looks back (days)**), so jobs posted before you added it aren't missed.
+- **Catch up** (My Job Board > Settings): looks back 60 days at every company, or one, with your current settings. Use it after changing title keywords, skip words or places (scans only check new postings, so older ones aren't re-checked otherwise) or after a long break. Jobs you've been shown, skipped or saved aren't repeated.
+- **Later scans:** the days since that company's last scan, plus 2, between 3 and 14. After a longer break, the board shows a note offering **Catch up**.
 - **No repeats:** a job is never listed twice, and never if it's already in your tracker. The same title at the same company in a **different place** is a different job, so it is listed (Lockheed's "Mechanical Engineer - E2" in King of Prussia even though you have the Littleton one).
 - **A company that fails for a moment** (timeout, dropped connection) is tried once more at the end of the same scan. If it still fails, nothing is lost: its next scan looks back to its last successful one.
 - **Warnings:** Check Jobs warns you when a priority group hasn't been scanned in 10 days.
@@ -227,7 +228,8 @@ The tabs: **New matches** (jobs the scans found, to decide on) · **My list** (t
 - **My list** is the **To Apply** tab of the workbook, in the [apply order](#the-apply-order): top picks first, then by Fit. Each job shows its company, title, Fit, pay, place and tier, posted date, deadline, years asked, the latest link check, your notes and the description. The buttons:
   - **★ Top pick** moves it to the top (**Not a top pick** undoes it).
   - **Applied** moves it to **Applied** (switch at the top: **To apply / Applied**). On Applied, **Not applied** moves a job back if you pressed it by mistake. If you use a resume builder that writes `resume_log.csv`, jobs you submit there move to Applied by themselves.
-  - **Remove** takes it off: **Not interested** (status Skipped) or **Job closed** (status Expired). Both go to the Closed tab of the workbook.
+  - **Not interested** (status Skipped) or **Job closed / expired** (status Expired) takes it off My list; both go to the Closed tab of the workbook.
+  - **Open posting ↗** opens the job's page in a new tab (every card on New matches, Interesting and Skipped has one too; key **O**).
   - **Copy posting** copies the whole posting (title, company, place, pay, link and the text), ready to paste into ChatGPT, Claude or your notes to tailor your resume.
   - **Sort:** **Top picks, then Fit** (the default: the [apply order](#the-apply-order), the same as jobs.csv's Apply Rank, which the Resume Builder goes by), **Referrals first**, **Last added** or **Fewest years**. The **Group** filter shows just Referral, Top or Other companies; **Track** shows Engineering or Other engineering / adjacent.
   - **Labels:** **Resume built** = a resume was made for it in the Resume Builder but it isn't marked Submitted there. **Same title as #150 (applied)** = a different posting with the same title at that company, one you applied to.
@@ -241,7 +243,9 @@ The tabs: **New matches** (jobs the scans found, to decide on) · **My list** (t
 
 ### Automatic daily scan
 
-Let your Mac scan for you every morning. Open **Auto Scan** (first time: in Terminal, type `bash `, drag **Auto Scan.command** in, press Enter) and choose:
+Let your Mac scan for you every morning: on My Job Board, open **Settings** and press **Turn on** under **Automatic daily scan**. The first time it runs, macOS may ask whether Python can open your folder: click **Allow**. The same section has **Catch up**, which checks the last 60 days in the background (you get a notification when it's done).
+
+**Auto Scan.command** does the same from Terminal, with a few extras (first time: in Terminal, type `bash `, drag **Auto Scan.command** in, press Enter):
 
 - **1 = turn on.** Every active Watchlist company is scanned once a day from 6:30 am. If Excel has the tracker open, or there's no internet yet, it tries again every hour until 9:30 pm. If the Mac was asleep at 6:30, it runs when the Mac wakes. It runs when the lid is open (plugged in, or on battery with 30% or more), or with the lid closed only if the screen is on and you've used the Mac in the last 10 minutes (an external monitor and keyboard); otherwise with the lid closed it waits, even plugged in, because macOS sleeps through the scan then (one lid-closed morning took 6 hours, 4 of them asleep). **Leave the lid open overnight** (the screen can still turn off). While it scans it keeps the Mac awake (macOS's caffeinate). Every skipped try is logged with what the Mac reported (power, lid, last used), and if the Mac still went to sleep during a scan the log says so. **A scan never leaves half the companies unread:** any company it couldn't read (a site down, or the Mac asleep) is tried again at the next :30, up to 3 times that day, and only those companies; the day counts as done once every company has been read. Four companies are read at the same time (each site still one request at a time; Eightfold companies take turns, since Eightfold slows down fast readers), so a full scan takes a fraction of the time. One company can take at most 10 minutes (a healthy one takes under 6), even if a single request hangs; past that, what was read is kept and the rest is read next scan. A notification tells you what it found ("7 new matches, 3 in Tier 1-2"); the jobs are on New Matches as usual.
 - **3 = run now.** Start a scan in the background, e.g. to test it. If macOS asks whether Python may access your Desktop or Documents folder, click **Allow** (otherwise the scheduled scan can't open your tracker; see Troubleshooting).
@@ -499,7 +503,7 @@ The version number is shown at the top of Check Jobs, Add Job, Check Email and R
 | Add Job saved the wrong title or company | Type fixes at the review prompt (`title=…`, `company=…`), or copy the posting page and type `c`. |
 | Check Jobs: "sent a web page instead of job data" | The site was down or busy (e.g. a Workday outage). Try again in a few hours. |
 | Check Jobs: "0 postings read… send the file app/debug/…" | The site's page format wasn't recognized. Open an issue on GitHub and attach that file. |
-| Check Jobs finds very few jobs | Press Enter at "Just some areas this time?", check your title keywords and skip words, and remember a big company's first scan only looks back 14 days. |
+| Check Jobs finds very few jobs | Press Enter at "Just some areas this time?", check your title keywords and skip words. After changing them, press **Catch up** on My Job Board > Settings: scans only check new postings. |
 | Check Email can't log in | Use an **app password** (not your normal password), and make sure IMAP is on in Gmail settings. |
 | Automatic scan: "can't open your Job Tracker folder" | macOS blocked the background scan from your Desktop/Documents folder. System Settings → Privacy & Security → **Files and Folders** (or **Full Disk Access**) → allow **python3**, then Auto Scan → 3 to test. Or keep the Job Tracker folder somewhere outside Desktop/Documents/Downloads. |
 | Automatic scan didn't run | Auto Scan → 4 shows the log. The Mac must be on (or asleep and able to wake), the tracker closed in Excel, and the internet connected. |
