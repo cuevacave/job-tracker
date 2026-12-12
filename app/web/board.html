@@ -1,0 +1,16 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1"><title>My Job Board</title>
+<link rel="stylesheet" href="/board.css"></head><body>
+<header><h1>My Job Board</h1>
+<div class="tabs"><button data-t="review" class="on">New matches</button><button data-t="list">My list</button><button data-t="interesting">Interesting</button><button data-t="skipped">Skipped</button><button data-t="greyed">Filtered out</button><button data-t="settings">Settings</button></div>
+<div class="sp"></div><button class="lnk" id="addjob" title="Add a job from LinkedIn, Handshake or any link to My list">+ Add a job</button><a class="ext" id="resumes" href="http://127.0.0.1:8790/" target="_blank" rel="noopener" title="Open the Resume Builder (started for you if it isn't running)">Resume Builder ↗</a><span class="pend" id="pend"></span><button class="act" id="save">Save to workbook</button><button class="act" id="quit">Done: save and close</button></header>
+<div id="cover"><div><b id="covt">Saving to the workbook...</b><p id="covp"></p></div></div>
+<main><div class="card addbox" id="addbox" hidden><b>Add a job from LinkedIn, Handshake or any link</b>
+<label>Link</label><input type="text" id="a_url" placeholder="https://...">
+<label>Posting text <span>only if the page needs you signed in (LinkedIn, Handshake): open the posting, press Cmd+A then Cmd+C, and paste it here</span></label><textarea id="a_text" rows="4"></textarea>
+<div class="two"><div><label>Job title <span>(optional; fills in or corrects what's read)</span></label><input type="text" id="a_title"></div><div><label>Company <span>(optional)</span></label><input type="text" id="a_co"></div></div>
+<label class="chk"><input type="checkbox" id="a_star"> &#9733; Top pick: put it at the top of My list</label>
+<div class="btns"><button class="add" id="a_go">Add</button><button id="a_close">Close</button><span id="a_msg"></span></div></div>
+<div class="msg" id="msg"></div><div id="filters"></div><div id="nudge"></div><div id="list"></div><div class="nav" id="nav"></div>
+<p class="help" id="help">Keys: <b>O</b> open the posting · <b>A</b> add · <b>T</b> top pick (add it to the top of My list) · <b>S</b> skip (then a number for the reason, <b>O</b> to type your own, Enter for none) · <b>I</b> interesting, for a side project (reasons the same way) · <b>L</b> later · <b>J/K</b> next/previous job · <b>E</b> description · <b>N/P</b> next/previous 5 · <b>F</b> show/hide the view options<br>Your decisions are recorded as you go and written to the workbook when you press <b>Save</b> or <b>Done</b> (or close the Terminal window).</p></main>
+<script src="/board.js"></script></body></html>

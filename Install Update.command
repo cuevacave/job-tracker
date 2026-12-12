@@ -41,11 +41,13 @@ STAMP=$(date +%Y%m%d-%H%M%S)
 BK="$TARGET/app/backups/code-$STAMP"
 mkdir -p "$BK"
 cp "$TARGET"/app/*.py "$TARGET"/app/*.txt "$BK"/ 2>/dev/null
+[ -d "$TARGET/app/web" ] && cp -R "$TARGET/app/web" "$BK"/ 2>/dev/null
 cp "$TARGET"/*.command "$TARGET"/*.txt "$TARGET"/*.md "$BK"/ 2>/dev/null
 echo "  [1/4] Old program files backed up to app/backups/code-$STAMP"
 
 # 2. copy the new program files (only these - nothing else is touched)
 cp "$SRC"/app/*.py "$SRC"/app/requirements.txt "$TARGET/app/"
+mkdir -p "$TARGET/app/web" && cp "$SRC"/app/web/* "$TARGET/app/web/"   # My Job Board's page
 for f in "$SRC"/*.command "$SRC"/*.md "$SRC"/README.html "$SRC"/"READ ME FIRST.txt" "$SRC"/LICENSE "$SRC"/.gitignore; do
   [ -f "$f" ] && cp "$f" "$TARGET/"
 done
