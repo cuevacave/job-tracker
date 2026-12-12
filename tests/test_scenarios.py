@@ -1,0 +1,67 @@
+"""End-to-end scenarios: each script in tests/scenarios runs in its own Python process against a fresh copy of the
+app (fake job sites, test workbooks, and for the board a headless browser). A script passes when it exits cleanly
+and reports no FAIL."""
+import importlib.util
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+SCENARIOS = Path(__file__).resolve().parent / "scenarios"
+HAS_BROWSER = importlib.util.find_spec("playwright") is not None
+browser = pytest.mark.skipif(not HAS_BROWSER, reason="needs Playwright (pip install playwright; playwright install chromium)")
+
+
+def run(script, app, *args, timeout=900):
+    p = subprocess.run([sys.executable, str(SCENARIOS / script), str(app), *map(str, args)],
+                       capture_output=True, text=True, timeout=timeout)
+    out = p.stdout + p.stderr
+    assert p.returncode == 0, f"{script} exited {p.returncode}:\n{out[-3000:]}"
+    assert "FAIL" not in out and "Traceback" not in out, f"{script}:\n{out[-3000:]}"
+    return out
+
+
+def test_fresh_install(fresh_app):
+    """A new user's first scan with fake job sites, then the board's basics."""
+    run("fresh.py", fresh_app)
+
+
+def test_first_look_and_catch_up(fresh_app):
+    """A company's first scan looks back 60 days; Catch up gets the rest without repeats; long-break record."""
+    assert "ALL PASS" in run("catchup.py", fresh_app)
+
+
+def test_auto_scan_catch_up(fresh_app):
+    """auto_scan.py --catchup end to end, starting it from the board, and the daily schedule on/off."""
+    assert "ALL PASS" in run("autoscan_cu.py", fresh_app)
+
+
+def test_clear_undecided(fresh_app):
+    """Jobs left undecided move to Skipped through real (fake-site) scans."""
+    assert "ALL PASS" in run("clear.py", fresh_app)
+
+
+@browser
+def test_clear_undecided_on_board(fresh_app):
+    """The Skipped tab's Cleared filter, the note after clearing, and the clearing settings."""
+    run("clear.py", fresh_app)  # sets up the cleared jobs
+    assert "ALL PASS" in run("clear_ui.py", fresh_app)
+
+
+@browser
+def test_next_5(fresh_app):
+    """Next 5 never skips jobs; the end of the list goes back to the passed-over ones."""
+    assert "ALL PASS" in run("next5.py", fresh_app)
+
+
+@browser
+def test_filter_panel(fresh_app):
+    """The Order row (Newest / My order / Fewest years), Tier 1-2, Clear filters, More filters, Track."""
+    assert "ALL PASS" in run("panel.py", fresh_app)
+
+
+@browser
+def test_scans_section_and_buttons(fresh_app):
+    """Settings > Scans (automatic scan switch, Catch up with progress), long-break note, Open posting, My list."""
+    assert "ALL PASS" in run("scans_ui.py", fresh_app)

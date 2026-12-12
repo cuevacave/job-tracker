@@ -1,0 +1,6 @@
+# For running the tests (not needed to use the tracker):
+#   pip install -r app/requirements.txt -r requirements-dev.txt
+#   python -m playwright install chromium     # the board tests use a headless browser
+#   python -m pytest tests
+pytest>=7
+playwright>=1.40

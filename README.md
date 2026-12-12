@@ -525,6 +525,21 @@ Questions, bugs and ideas are welcome. Please use **Issues** on this GitHub page
 
 Please don't post your tracker file, emails or app passwords in an issue.
 
+### Running the tests
+
+The `tests` folder checks the tracker without touching anyone's real data: every test works on a fresh copy of the app and the empty starter workbook, with fake job sites.
+
+- `tests/test_reqcheck.py`: the requirement readers (years of experience asked, degree fields) on real posting wording. When a posting is misread, add its wording here with the right answer.
+- `tests/test_scenarios.py`: end-to-end runs of `tests/scenarios/`: a fresh install, scans (first look, Catch up, clearing undecided jobs), the automatic scan, and My Job Board in a headless browser (Next 5, filters, Settings > Scans, the card buttons).
+
+```
+pip install -r app/requirements.txt -r requirements-dev.txt
+python -m playwright install chromium
+python -m pytest tests
+```
+
+GitHub runs them on every push (macOS with Python 3.9 and 3.12, and Linux): see the **Actions** tab.
+
 ## Credits
 
 Built with help from Claude, Anthropic's AI assistant. Job Tracker itself never sends anything to Claude or any other AI company.
