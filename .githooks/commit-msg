@@ -1,0 +1,11 @@
+#!/bin/sh
+# Rejects commit messages that carry an AI attribution line. Commits here are authored by cuevacave only.
+# Enabled per clone with: git config core.hooksPath .githooks
+msg_file="$1"
+if grep -Eiq '^[[:space:]]*(co-authored-by|assisted-by|claude-session)[[:space:]]*:' "$msg_file" \
+   || grep -Fiq 'Generated with [Claude Code]' "$msg_file"; then
+  echo "commit-msg: rejected. Remove the AI attribution line (Co-Authored-By, Assisted-by, Claude-Session or" >&2
+  echo "'Generated with [Claude Code]'). Commits in this repo carry no AI attribution." >&2
+  exit 1
+fi
+exit 0

@@ -1,0 +1,102 @@
+# How Job Tracker fits together (update-30)
+
+Everything runs on the user's Mac. The user never uses a terminal. Each tool is a double-click `.command` file (or a button on My Job Board) that runs a Python script in `app/` with `app/.venv/bin/python`. Python must stay 3.9-compatible (the Mac's built-in Python).
+
+```
+Watchlist companies ──scan──> New Matches ──decide (board or Excel)──> To Apply ──> Applied ──> Closed
+        watcher.py              workbook        review.py / watcher.py       │
+                                                                             └─> jobs.csv ──> Resume Builder
+Gmail ──Check Email──> status updates, Activity Log, Needs Review            <── resume_log.csv
+```
+
+## The workbook (source of truth)
+`Job_Tracker.xlsx` in the folder root. Tabs: To Apply, New Matches, Applied, Closed, Interesting, Needs Review, Activity Log, Watchlist, Settings, Areas.
+- **`common.Tracker`** loads every job tab into a list of dicts (column ↔ key mapping in `common.py`), and reads Settings (`read_settings`) and Areas.
+  - `Tracker.save()` normalizes each job (location tier, track, role type, company priority, years required), archives Expired/Skipped jobs untouched for 60+ days to `app/archive.csv`, routes each job to its tab (`tab_for`), and rewrites the sheets through **`sheets.py`** (layout, formulas, formatting).
+  - It makes a timestamped backup in `app/backups/` first (`prune_backups` keeps them in check), then exports jobs.csv.
+- Nothing writes the workbook while Excel has it open: `wait_for_excel_closed` looks for the `~$Job_Tracker.xlsx` lock file.
+- `upgrade.py` applies a new layout (new columns, tabs and settings) to an existing workbook. `make_workbook.py` builds a fresh empty one. `Job_Tracker.xlsx` in the repo is that empty template.
+
+## Scoring and ordering
+- **`extract.py`** reads a posting (from a link or pasted text) into fields.
+- **`perks.py`** finds perks, office days and the application deadline in the description.
+- **`reqcheck.py`** finds years of experience, degree fields and required skills.
+- **`geo.py`** places locations (Home / Area / Region / Remote / Elsewhere, using `places.json`).
+- **`scoring.py`** computes Fit and Priority. The optional local AI (Ollama, `common.AI`) helps with fit and extraction, and everything works without it.
+- **`apply.py`** is the one apply order used everywhere: My list, the To Apply tab, New Matches' "My order", and jobs.csv's Apply Rank. Starred jobs (★ in Notes) come first.
+
+## The scans
+- **Check Jobs** (`Check Jobs.command` → `watcher.py main()` → `run()`):
+  - For each active Watchlist row, `detect`/`discover` works out the hiring system behind the careers link.
+  - A fetcher in the `FETCH` table reads that system's public job feed. There are fetchers for Workday, Greenhouse, Lever, Ashby, SmartRecruiters, Eightfold (several feed versions), SuccessFactors, Phenom, iCIMS, Oracle, Jibe, Radancy, BambooHR, Rippling, Breezy, Paylocity and others, plus custom readers for Apple, Google, Amazon and Arup.
+  - Several companies are read in parallel threads (`PARALLEL`, with per-system limits), each capped at `COMPANY_MINUTES`. Companies that fail are retried, up to `MAX_TRIES` runs a day.
+  - Matching and state updates happen one company at a time inside `run()` (its nested `prep`/`read`/`finish` steps).
+  - Postings pass `matches()` (title keywords, skip words, location, US-only, new within the window).
+  - Pass 2 fetches descriptions for possible matches only (cached in `desc_cache.json`) and checks experience, degree and required skills (`check_requirements`).
+  - Results land on New Matches: real matches first, filtered ones greyed below them. Rows left undecided too long go to Skipped.
+  - The scan writes `app/debug/titles.csv` (previous run: `titles-previous.csv`), `skipped.csv` and `unread.txt` for diagnosis.
+  - `add_marked` adds rows marked Add (the Add Job flow). `recheck_matches` re-filters existing rows after a settings change.
+- **Link check** (`linkcheck.py`): `check_open(link)` → open / closed / unknown. `expire_closed` marks a job Expired only after two "closed" answers on different days. It checks everything weekly and the top N of the apply order daily. Answers feed jobs.csv's Link Check column. Applied jobs are never touched.
+- **Add Job** (`add_job.py`): paste a link, and it extracts, scores and saves one job.
+- **Rescore Jobs** (`rescore.py`): recomputes Fit/Priority after Settings change.
+
+## The automatic scan
+- `Auto Scan.command` (or the board's switch, via `schedule_on/off`) writes a launchd agent, `~/Library/LaunchAgents/com.jobtracker.autoscan.plist`. It calls `auto_scan.py` at 6:30 am, then hourly to 9:30 pm.
+- After one successful run a day, later calls do nothing. If Excel has the workbook open, it tries again an hour later.
+- While running it holds `app/auto_scan.lock`. It records runs in `app/auto_scan.json`, logs to `app/debug/auto_scan.log`, and ends with a Mac notification.
+- **Catch up** (`--catchup DAYS [--company NAME]`, started from the board) looks back N days at every active company. The board shows its progress from `auto_scan.json`.
+
+## My Job Board
+- `My Job Board.command` → `review.py`: a small `http.server` on 127.0.0.1. Its page is `app/web/board.html`, `board.js` and `board.css`.
+  - GET routes: `/`, `/api/list`, `/api/cards`, `/api/posting`, `/api/settings`, `/api/scans`, `/api/status`.
+  - POST routes: `/api/decide`, `/api/apply`, `/api/list-act`, `/api/add-job`, `/api/settings`, `/api/catchup`, `/api/autoscan`, `/api/open-resumes`, `/api/quit`.
+- You decide on New Matches 5 at a time (Add / Skip / Interesting) and work through My list (To Apply: top picks, applied, removed).
+- Every decision is written at once to `app/decisions.csv` (history) and queued in `app/review_pending.json`. The queue goes into the workbook whenever Excel doesn't have it open (Save, Done, or when the window closes).
+- Interesting saves the posting text to `app/saved_postings/`. `app/autoclear.json` holds what each scan cleared, for the board's note.
+- A "Resumes" link opens the Resume Builder's own page at 127.0.0.1:8790 if it's running.
+- The board must be restarted after its `.py` or `web/` files change.
+
+## Check Email
+- `Check Email.command` → `check_email.py`. Gmail accounts are listed in `app/accounts.json`, with app passwords in the macOS Keychain (`setup_accounts.py`, run by Setup).
+- It reads mail over IMAP, **read-only** (`readonly=True`, `BODY.PEEK`), and filters to job-related mail (ATS domains, subject hints, minus alerts).
+- It classifies each email by regex rules, plus Ollama if available, then matches it to a tracked job (`match_job`).
+- It moves Status forward only, sets Next Action and Contact, appends to Email History, and logs to the Activity Log. Unmatched emails go to Needs Review.
+- Confirmation emails for untracked jobs can add the job. A link you email yourself with "job" in the subject adds that job.
+- It also flags follow-ups and marks Ghosted after the days set in Settings. Seen message IDs and the last run per account are kept in `app/state.json`.
+
+## State files (all in `app/`, all gitignored)
+| File | Owner | What |
+|---|---|---|
+| `state.json` | common / check_email / linkcheck | Check Email seen IDs and last runs, link-check answers, misc |
+| `watch_state.json` | watcher | per-company last checked, seen postings, tries today |
+| `desc_cache.json` | watcher | fetched posting descriptions |
+| `auto_scan.json`, `auto_scan.lock` | auto_scan | run history, catch-up progress; lock while scanning |
+| `decisions.csv`, `review_pending.json`, `autoclear.json` | review | board decisions, queue for the workbook, cleared-by-scan note |
+| `places.json` | geo | place lookup data (built by Setup) |
+| `accounts.json` | setup_accounts | Gmail addresses (passwords are in Keychain) |
+| `archive.csv` | common | old Expired/Skipped jobs |
+| `debug/`, `backups/`, `saved_postings/` | various | logs and diagnostics, workbook and code backups, saved posting text |
+
+Each module loads and saves its own files today (roadmap item 5 puts them behind one storage module).
+
+## The Resume Builder handoff
+- **jobs.csv** (folder root) is written by `Tracker.export_csv()` on every save, written to a temp file and then swapped in.
+  - It holds every live (not closed) job: jobs to apply to first, in apply order (**Apply Rank** 1 = do first), then applied jobs by priority.
+  - Columns come from `Tracker.CSV_KEYS`: ID, Priority Score, Company, Title, Track, Role Type, Posted, Deadline, Location, Area, Location Tier, Co. Priority, Years Asked, Work Mode, Pay Min, Pay Max, Pay Unit, Status, Applied?, Date Applied, Resume Version, Next Action, Link, Requirements, Fit Score, Fit Notes, Notes, Date Added, Employment Type, Description, Apply Group, Apply Rank, Link Check.
+  - **Never rename or remove these columns.** The Resume Builder reads them.
+- **resume_log.csv** in `../Resume Builder/` is written only by the Resume Builder. `Tracker.import_resume_log()` reads it on save, matching by Job ID:
+  - It fills Resume Version.
+  - It moves a job to Applied when Submitted has a date.
+  - It marks a job Expired or Skipped from the Job Expired and Dismiss dates (each acted on once).
+
+## Diagnostic tools (in the installed folder only, until roadmap item 0)
+Both import `watcher`, `common` (`Tracker`) and `sheets`, so watcher's fetchers and helpers must keep their names through the restructure. Both only read and change nothing in the tracker.
+- **Site Check** (`Site Check.command` → `app/site_check.py [link]`): for companies the scanner can't read, it saves exactly what their careers site sends back to `app/debug/sitecheck/` with a `summary.txt`.
+- **Coverage Check** (`Coverage Check.command` → `app/coverage_check.py [company…]`): for active Workday companies, it compares the keyword searches with a newest-first read of the whole board (last 14 days), lists matching jobs the searches missed, and writes `app/debug/coverage.txt` and `coverage.csv`.
+
+## Setup and updates
+- `Setup.command` creates `app/.venv`, installs `app/requirements.txt` (openpyxl, requests, beautifulsoup4, keyring), builds place data, adds Gmail accounts and optionally pulls the Ollama model.
+- `Install Update.command` copies program files from a new download into the installed folder, after backing up the old ones. That's for end users; development installs use the /install-mac skill.
+
+## Tests
+`tests/` uses pytest. The `fresh_app` fixture (conftest.py) copies `app/` and the template workbook into a temp folder, so tests never touch a real tracker. `test_scenarios.py` drives My Job Board in headless Chromium (playwright). GitHub runs them on every push (see CLAUDE.md).

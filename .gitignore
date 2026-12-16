@@ -33,3 +33,5 @@ app/saved_postings/
 # test runs
 .pytest_cache/
 __pycache__/
+# local notes for Claude (machine paths, status)
+CLAUDE.local.md
