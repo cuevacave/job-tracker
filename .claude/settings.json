@@ -1,1 +1,9 @@
-{"attribution": {"commit": "", "pr": ""}}
+{
+  "attribution": {
+    "commit": "",
+    "pr": ""
+  },
+  "permissions": {
+    "defaultMode": "plan"
+  }
+}
