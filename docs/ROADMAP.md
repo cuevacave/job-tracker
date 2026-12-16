@@ -3,7 +3,7 @@
 One item per session, top to bottom. [T] = Job Tracker, [RB] = Resume Builder.
 An item is done only when I've verified it works.
 
-- [ ] 0. [T] Bring in the Dec 14 Check Email edits that were made directly in my installed folder and aren't in git:
+- [x] 0. [T] Bring in the Dec 14 Check Email edits that were made directly in my installed folder and aren't in git:
   - check_email.py: the preview mode (--preview or --dry-run saves nothing and writes app/debug/email_preview.csv), and the fix so match_job doesn't match a company on one word of a sender's personal name (for example Smith+Nephew).
   - Check Email.command: asks 1 = preview, 2 = check and update; picks preview on the first run.
   - The help text in sheets.py, and APP_VERSION = "30" in common.py.
