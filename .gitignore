@@ -35,3 +35,4 @@ app/saved_postings/
 __pycache__/
 # local notes for Claude (machine paths, status)
 CLAUDE.local.md
+.venv/

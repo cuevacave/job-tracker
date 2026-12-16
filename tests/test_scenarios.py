@@ -71,3 +71,13 @@ def test_check_email_preview(fresh_app):
     """Check Email's preview saves nothing and lists what would change; a person's name doesn't match a company."""
     assert "ALL PASS" in run("email_preview.py", fresh_app)
 
+
+@pytest.mark.parametrize("script", ["site_check.py", "coverage_check.py"])
+def test_check_tools_start(fresh_app, script):
+    """Site Check and Coverage Check still start (they import watcher and common). A company name that isn't on the
+    Watchlist keeps them offline."""
+    p = subprocess.run([sys.executable, script, "no-such-company"], cwd=fresh_app, capture_output=True, text=True,
+                       timeout=120)
+    out = p.stdout + p.stderr
+    assert p.returncode == 0 and "Traceback" not in out, out[-3000:]
+    assert "Nothing in your tracker was changed" in out, out[-3000:]
