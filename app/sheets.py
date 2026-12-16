@@ -255,7 +255,7 @@ HOW_TO = [
     ("CHECK EMAIL", "h"),
     ("Reads both Gmail accounts (read-only), moves Status forward, sets Next Action, adds jobs from confirmation emails,", None),
     ("suggests follow-ups and marks Ghosted after the days set on Settings. Every change is on the Activity Log tab;", None),
-    ("anything it isn't sure about goes to Needs Review.", None),
+    ("anything it isn't sure about goes to Needs Review. Choose 1 (preview) to see what it would change without saving.", None),
     ("", None),
     ("TIPS", "h"),
     ("Close the tracker in Excel before running Add Job or Check Email. A backup is saved in app/backups before each change.", None),

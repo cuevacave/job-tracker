@@ -1,6 +1,7 @@
 """Check Email: reads your Gmail accounts (read-only) and updates the tracker."""
 from __future__ import annotations
 
+import csv
 import datetime as dt
 import email
 import imaplib
@@ -9,6 +10,7 @@ import re
 import sys
 from email.header import decode_header, make_header
 from email.utils import parseaddr, parsedate_to_datetime
+from pathlib import Path
 from urllib.parse import quote
 
 import perks
@@ -17,6 +19,20 @@ from common import (ACCOUNTS_PATH, AI, Tracker, add_log, load_state, norm_url, n
                     to_date, today, yes)
 
 KEYRING_SERVICE = "JobTracker-Gmail"
+
+# Preview (--preview or --dry-run): runs every step as usual but saves nothing (no tracker, no state), and lists
+# what a real run would change in app/debug/email_preview.csv. Gmail is read-only either way.
+PREVIEW = any(a in ("--preview", "--dry-run") for a in sys.argv[1:])
+PREVIEW_CSV = Path(__file__).resolve().parent / "debug" / "email_preview.csv"
+PREVIEW_COLS = ["Date", "Account", "From", "Subject", "Category", "Job ID", "Company", "Title", "What would change",
+                "Gmail link"]
+CHANGES: list = []  # one row per change this run (or would) make, in PREVIEW_COLS order
+
+
+def record(when_date, acct, frm, subject, cat, job, what, link=""):
+    job = job or {}
+    CHANGES.append([str(when_date), acct, frm, (subject or "")[:200], cat, job.get("id") or "",
+                    job.get("company") or "", job.get("title") or "", what, link])
 
 # ------------------------------------------------------------------ filters
 ATS_DOMAINS = ["greenhouse", "lever.co", "hire.lever", "myworkday", "workday", "icims", "smartrecruiters",
@@ -194,7 +210,9 @@ def guess_company(m):
 def match_job(jobs, m, cls):
     """Find the best tracked job for this email. Returns the job dict or None."""
     hay_subject = norm(m["subject"])
-    hay_from = norm(m["from_name"] + " " + m["from_addr"].split("@")[-1].replace(".", " "))
+    domain = m["from_addr"].split("@")[-1]
+    hay_name = norm(m["from_name"])  # a person's name ("Sam Smith") must not match a company on one word (Smith+Nephew)
+    hay_dom = norm(domain.replace(".", " "))
     hay_body = norm(m["body"][:3000])
     guess = norm(cls.get("company"))
     best, best_score = None, 0
@@ -209,8 +227,10 @@ def match_job(jobs, m, cls):
         if re.search(rf"\b{re.escape(comp)}\b", hay_subject):
             sc += 3
         compact = comp.replace(" ", "")
-        if re.search(rf"\b{re.escape(comp)}\b", hay_from) or (len(first) > 3 and re.search(rf"\b{re.escape(first)}\b", hay_from)) \
-                or (len(compact) > 3 and compact in m["from_addr"].split("@")[-1]):
+        # sender: the whole company name in the display name, or the company (or its first word) in the domain
+        if re.search(rf"\b{re.escape(comp)}\b", hay_name) or re.search(rf"\b{re.escape(comp)}\b", hay_dom) \
+                or (len(first) > 3 and re.search(rf"\b{re.escape(first)}\b", hay_dom)) \
+                or (len(compact) > 3 and compact in domain):
             sc += 3
         if re.search(rf"\b{re.escape(comp)}\b", hay_body):
             sc += 1
@@ -319,6 +339,12 @@ def handle_phone_link(tr, ai, m, acct, when_date, results):
         if tr.find_by_link(u):
             continue
         print(f"  Phone link: {u[:80]}")
+        if PREVIEW:  # don't open the link: just say it would be added
+            tr.add({"link": u, "company": "(open link)", "applied": "No", "status": "Saved"})  # so a repeat isn't counted twice
+            record(when_date, acct, "you (phone)", m["subject"], "Phone link", None,
+                   f"Would add a job from {u}" + (" and mark it Applied" if applied else ""))
+            results["added"] += 1
+            continue
         try:
             d = extract(u, ai)
             note = "Added from phone"
@@ -341,6 +367,7 @@ def handle_phone_link(tr, ai, m, acct, when_date, results):
         tr.add(job)
         add_log(tr.wb, "Activity Log", [when_date, acct, "you (phone)", m["subject"][:200], "Phone link",
                                         job["id"], job["company"], f"Added {job.get('title') or u}"])
+        record(when_date, acct, "you (phone)", m["subject"], "Phone link", job, f"Added {job.get('title') or u}")
         results["added"] += 1
 
 
@@ -403,6 +430,7 @@ def process_message(tr, ai, acct, my_addrs, msg_hdr, im, uid, state, results):
         what = apply_update(job, cat, cls, m, when_date)
         add_log(tr.wb, "Activity Log", [when_date, acct, f"{from_name} <{from_addr}>", subject[:200], cat,
                                         job.get("id"), job.get("company"), what])
+        record(when_date, acct, f"{from_name} <{from_addr}>", subject, cat, job, what, link)
         results["updated"] += 1 if ("->" in what or "Next Action" in what) else 0
         print(f"  #{job.get('id')} {job.get('company')}: {cat}. {what}")
         return
@@ -421,12 +449,16 @@ def process_message(tr, ai, acct, my_addrs, msg_hdr, im, uid, state, results):
                       "email_log": f"{when_date:%Y-%m-%d} Applied: {subject[:90]}"})
         add_log(tr.wb, "Activity Log", [when_date, acct, f"{from_name} <{from_addr}>", subject[:200], cat,
                                         job["id"], company, "New job added from confirmation email"])
+        record(when_date, acct, f"{from_name} <{from_addr}>", subject, cat, job,
+               "New job added from confirmation email", link)
         results["added"] += 1
         print(f"  Added #{job['id']} {company} (from confirmation email)")
         return
 
     add_log(tr.wb, "Needs Review", [when_date, acct, f"{from_name} <{from_addr}>", subject[:200], cat,
                                     company, "Couldn't match this to a job in your tracker.", link, None])
+    record(when_date, acct, f"{from_name} <{from_addr}>", subject, cat, {"company": company},
+           "Needs Review: couldn't match this to a job in your tracker", link)
     results["review"] += 1
 
 
@@ -443,14 +475,51 @@ def followups(tr, results):
         days = (t - ref).days
         if gh and days >= gh:
             j["status"], j["next_action"] = "Ghosted", None
+            record(t, "", "", "", "Ghosted", j, f"Status Applied -> Ghosted ({days} days, no reply)")
             results["ghosted"] += 1
         elif fu and days >= fu and not j.get("next_action"):
             j["next_action"] = f"Follow up? ({days} days, no reply)"
+            record(t, "", "", "", "Follow-up", j, f"Next Action: {j['next_action']}")
             results["followups"] += 1
 
 
+def finish_preview(results):
+    """Print what a real run would change, grouped, and write the full list to app/debug/email_preview.csv."""
+    groups = [("Status changes and notes", lambda r: r[4] not in ("Ghosted", "Follow-up", "Phone link")
+               and not r[8].startswith(("New job", "Needs Review"))),
+              ("New jobs", lambda r: r[4] == "Phone link" or r[8].startswith("New job")),
+              ("Needs Review (no matching job)", lambda r: r[8].startswith("Needs Review")),
+              ("Marked Ghosted", lambda r: r[4] == "Ghosted"),
+              ("Follow-ups suggested", lambda r: r[4] == "Follow-up")]
+    for name, keep in groups:
+        rows = [r for r in CHANGES if keep(r)]
+        if not rows:
+            continue
+        print(f"\n  {name} ({len(rows)}):")
+        for r in rows[:25]:
+            job = f"#{r[5]} " if r[5] else ""
+            print(f"   {r[0]}  {job}{(r[6] or '?')[:28]}: {r[8][:70]}")
+        if len(rows) > 25:
+            print(f"   ...and {len(rows) - 25} more (see the file below)")
+    PREVIEW_CSV.parent.mkdir(exist_ok=True)
+    with open(PREVIEW_CSV, "w", newline="", encoding="utf-8-sig") as f:
+        w = csv.writer(f)
+        w.writerow(PREVIEW_COLS)
+        w.writerows(CHANGES)
+    print("\n  " + "-" * 40)
+    print(f"  Job emails found:     {results['emails']}")
+    print(f"  Jobs that would change: {results['updated']}   be added: {results['added']}   "
+          f"go to Needs Review: {results['review']}")
+    print(f"  Would mark ghosted:   {results['ghosted']}   suggest follow-ups: {results['followups']}")
+    print(f"\n  Full list: app/debug/{PREVIEW_CSV.name}")
+    print("  Preview only. Nothing in your tracker or Gmail was changed.")
+
+
 def main():
-    print("=" * 60 + f"\n  CHECK EMAIL                     Job Tracker update {__import__('common').APP_VERSION}\n" + "=" * 60)
+    title = "CHECK EMAIL (PREVIEW)" if PREVIEW else "CHECK EMAIL"
+    print("=" * 60 + f"\n  {title:<32}Job Tracker update {__import__('common').APP_VERSION}\n" + "=" * 60)
+    if PREVIEW:
+        print("  Preview: shows what Check Email would change. Nothing is saved.")
     accounts = load_accounts()
     if not accounts:
         sys.exit("  No Gmail accounts set up yet. Double-click 'Setup' first.")
@@ -501,6 +570,9 @@ def main():
                 pass
 
     followups(tr, results)
+    if PREVIEW:
+        finish_preview(results)
+        return
     cutoff = (today() - dt.timedelta(days=200)).isoformat()
     state["seen"] = {k: v for k, v in state["seen"].items() if v >= cutoff}
     counts = tr.save()

@@ -263,6 +263,8 @@ Double-click **Check Email**. It reads recent emails from the accounts you added
 - **Suggests follow-ups** after 10 days without a reply, and marks **Ghosted** after 30 (both changeable in Settings).
 - **Logs every change** on the **Activity Log** tab, and puts emails it isn't sure about on **Needs Review**, so you can check them and mark **Done? = Yes**.
 
+**Preview first:** when you open Check Email it asks **1 = preview** or **2 = check and update**. A preview goes through your email the same way but saves nothing. It lists every status change, new job, Needs Review item, follow-up and Ghosted mark that a real run would make, and the full list is saved to `app/debug/email_preview.csv`. The first time, it picks the preview for you.
+
 **Phone tip:** email yourself a job link with "job" in the subject. The next Check Email adds it, or marks it applied if the subject also says "applied".
 
 ### Rescore Jobs

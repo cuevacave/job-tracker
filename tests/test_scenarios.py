@@ -65,3 +65,9 @@ def test_filter_panel(fresh_app):
 def test_scans_section_and_buttons(fresh_app):
     """Settings > Scans (automatic scan switch, Catch up with progress), long-break note, Open posting, My list."""
     assert "ALL PASS" in run("scans_ui.py", fresh_app)
+
+
+def test_check_email_preview(fresh_app):
+    """Check Email's preview saves nothing and lists what would change; a person's name doesn't match a company."""
+    assert "ALL PASS" in run("email_preview.py", fresh_app)
+
