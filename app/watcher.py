@@ -1764,8 +1764,8 @@ def deadline_of(link, desc, posted=None, found=None):
     or when it's before the job was posted (a date from some other sentence)."""
     import perks
     from apply import _date
-    d = _date(SITE_DEADLINES.get(link)) or _date(perks.find_deadline(desc or ""))
     start = _date(posted) or _date(found)
+    d = _date(SITE_DEADLINES.get(link)) or _date(perks.find_deadline(desc or "", _date(posted)))
     if d and start and d < start:
         return None
     return d

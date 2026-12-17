@@ -238,13 +238,23 @@ def _deadline_in(sent: str):
     return None
 
 
-def find_deadline(text: str):
+RELATIVE_CLOSE = re.compile(r"\bclos\w*\b[^.]{0,40}?\b(\d{1,2})\s*(?:calendar\s+|business\s+)?days?\s+(?:from|after)\s+"
+                            r"(?:the\s+)?(?:original\s+|initial\s+)?post(?:ing|ed)?\b", re.I)
+
+
+def find_deadline(text: str, posted=None):
     """The posting's stated last day to apply (dt.date), or None. The rules only (no AI): fast enough for every job a
-    scan finds."""
+    scan finds. With the posted date, "will close 7 days from original posting date" (Woodward) counts too."""
     for sent in sentences(text):
         d = _deadline_in(sent)
         if d:
             return d
+    if isinstance(posted, dt.datetime):
+        posted = posted.date()
+    if isinstance(posted, dt.date):
+        m = RELATIVE_CLOSE.search(text or "")
+        if m and 1 <= int(m.group(1)) <= 60:
+            return posted + dt.timedelta(days=int(m.group(1)))
     return None
 
 

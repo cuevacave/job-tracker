@@ -23,6 +23,12 @@ check("month day, year", perks.find_deadline("Applications accepted through Dece
 check("closing date m/d/y", perks.find_deadline("Closing date: 3/5/2027"), dt.date(2027, 3, 5))
 check("open until filled = none", perks.find_deadline("This position is open until filled."), None)
 check("no deadline", perks.find_deadline("We offer great benefits and a 401k match."), None)
+woodward = "Application window is anticipated to close 7 days from original posting date."
+check("Woodward: 7 days from posting", perks.find_deadline(woodward, dt.date(2026, 12, 10)), dt.date(2026, 12, 17))
+check("Woodward without a posted date", perks.find_deadline(woodward), None)
+check("Woodward is a short window", apply.short_window(D(-2), perks.find_deadline(woodward, D(-2)), 7), True)
+check("remain open until filled is not relative",
+      perks.find_deadline("Application window will remain open until qualified candidates have been identified.", D(-2)), None)
 check("perks.rules agrees", perks.rules("Apply by Jan 5 2027.").get("deadline", (None,))[0], dt.date(2027, 1, 5))
 watcher.SITE_DEADLINES["https://x/site"] = "2027-02-01"
 check("the site's own closing date wins", watcher.deadline_of("https://x/site", "Apply by Jan 5 2027.", dt.date(2026, 12, 1)),
