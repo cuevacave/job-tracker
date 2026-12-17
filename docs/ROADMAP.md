@@ -22,36 +22,70 @@ An item is done only when I've verified it works.
   Jobs with no deadline behave as they do today. Most companies don't post one.
   Verify: I check the badges, order and "Due soonest" on my real board, and see a notification after the next scan that finds one.
 
-- [ ] 2. [RB] 30 resumes per chat. Edit the Resume Builder's CLAUDE.md in its own folder (it isn't in git yet, so back it up first):
+- [ ] 2. [T] Fit: titles with "Manager" are scored as senior. "Manager" is on Watch: senior-level title words, so Fit gives "Associate Program Manager" and "Technical Program Manager I" Level 1 and roughly halves the score (all 9 manager titles on My list today). The scan already ignores a senior word that's part of a title keyword I asked for; Fit doesn't. Use the same rule in Fit.
+  - Also look at why program, project and product roles score 0-3 even though I add most of them (31 of 41): few mechanical keywords, and minus words like "cloud". Propose a fix in the plan; don't just raise numbers.
+  - Report how Fit compares with my Add/Skip decisions before and after. Today an added job outscores a skipped one 62% of the time (56% without top picks, whose Fit is forced to 10).
+  - Verify: Associate/Technical Program Manager postings no longer show Level 1, and their Fit looks right to me on my board.
+
+- [ ] 3. [T] Keep the posting text for every job I decide on. Skipped and filtered jobs keep their description only 30 days (desc_cache.json), and decisions.csv has no description, so the text a ranker would learn from (item 12) disappears.
+  - Save the text with each Add, Top pick, Skip and Interesting decision, keyed like decisions.csv (compressed is fine). Backfill whatever the cache still has.
+  - Personal data: gitignored, never committed.
+  - Verify: the count of saved texts matches my decisions, and a job I skipped over 30 days ago still has its text.
+
+- [ ] 4. [RB] 30 resumes per chat. Edit the Resume Builder's CLAUDE.md in its own folder (it isn't in git yet, so back it up first):
   - Each helper reports back one line (code, company, title, anything that went wrong) instead of its full report, and the chat's final reply is that list. The full report is already saved and shown on the Resume Builder page (3 weakest requirements, missing skills, Claude's questions).
   - Raise the cap from 10 to 30. If my usage limit stops a batch partway, I'll say "tailor the rest" in a new chat; everything is saved in the folder.
   - Make the same change in AGENTS.md and GEMINI.md where it applies.
   - Verify: I run a batch of 30 in the Resume Builder and review the resumes on its page.
 
-Restructure, with no behavior change. Lay the code out so a second app (the Resume Builder) can sit beside the tracker later: tracker code, shared code (settings, storage, web server) and the board each in a clear place. Propose the layout in item 3's plan.
+- [ ] 5. [RB] Interview prep and story bank from the Resume Builder's own files, so I stop pasting postings and resumes into prep chats. Instructions only (CLAUDE.md, AGENTS.md, GEMINI.md), unless a small helper script is clearly simpler:
+  - "Prep for <company or job ID>": find the job's code and read its packet (the posting, kept after the site takes it down), the resume I sent (Output/<code>/BC_<code>.docx), its plan and check_report (weakest requirements, questions) and the bank facts behind each bullet on it. Start the prep doc from these; I only add what's new (interviewer, stage, notes).
+  - Story bank: STAR stories keyed to bank accomplishment IDs (AO-3, MDT-2…), using my STAR story worksheet's questions, saved as a file in the Resume Builder folder (not in Resume_Builder.xlsx). A prep chat pulls the stories behind the bullets on the resume I sent and lists bullets with no story yet.
+  - Same rules as bullets: never add a fact or number I didn't give.
+  - Verify: I run "prep for" on a real interview in a chat with the Resume Builder folder connected, without pasting anything.
+
+Restructure, with no behavior change. Lay the code out so a second app (the Resume Builder) can sit beside the tracker later: tracker code, shared code (settings, storage, web server) and the board each in a clear place. Propose the layout in item 6's plan.
 For each restructure item, verify that a real scan finds the same results as before, and that the board, Site Check and Coverage Check still work.
 
-- [ ] 3. [T] Split watcher.py (about 2,700 lines; run() alone is about 360):
+- [ ] 6. [T] Split watcher.py (about 2,700 lines; run() alone is about 360):
   - One module per job-site system (Workday, Greenhouse, Apple, Google and so on), a filters module, and run() broken into named scan steps.
   - Keep the entry points working (auto_scan.py, review.py, site_check.py, coverage_check.py, the .command files).
   - Where the tests don't cover a site's parsing, first add a test using a saved sample response (GitHub's checks can't reach live job sites).
   - After installing, run a real scan to confirm the results match.
-- [ ] 4. [T] Split common.py into settings, the workbook/tracker model, and small utilities.
-- [ ] 5. [T] One storage module for the state files (auto_scan.json, state.json, watch_state.json, autoclear.json, review_pending.json, decisions.csv, desc_cache.json, the title logs and so on): one place to load and save them, with atomic writes.
-- [ ] 6. [T] Remove old migration code (LEGACY_LABELS, OLD_DEFAULTS, OLD_TRACKS and the like), after confirming my installed workbook and state files don't need it.
+- [ ] 7. [T] Split common.py into settings, the workbook/tracker model, and small utilities.
+- [ ] 8. [T] One storage module for the state files (auto_scan.json, state.json, watch_state.json, autoclear.json, review_pending.json, decisions.csv, desc_cache.json, the title logs and so on): one place to load and save them, with atomic writes.
+- [ ] 9. [T] Remove old migration code (LEGACY_LABELS, OLD_DEFAULTS, OLD_TRACKS and the like), after confirming my installed workbook and state files don't need it.
 
-- [ ] 7. [T] Record when each posting leaves its company's feed (the last time each scan saw it). Show each company's typical days open, and use it to flag likely short windows at companies that don't post deadlines.
-- [ ] 8. [T] Measure the link check against my own calls. Every expired or broken-link decision I record in the Resume Builder (job_decisions.csv) is a known answer. Report where the checker is wrong and fix what we can (for example, "still in the company's feed" for Workday companies). It stays a first guess: I still check links before tailoring.
-- [ ] 9. [T] SQLite behind the storage module for descriptions, decisions, scan history and state. Excel stays the source of truth for jobs and applications.
-- [ ] 10. [T] Check Email, once I've set up Gmail and tried the preview:
+- [ ] 10. [T] Record when each posting leaves its company's feed (the last time each scan saw it). Show each company's typical days open, and use it to flag likely short windows at companies that don't post deadlines.
+- [ ] 11. [T] Measure the link check against my own calls. Every expired or broken-link decision I record in the Resume Builder (job_decisions.csv) is a known answer. Report where the checker is wrong and fix what we can (for example, "still in the company's feed" for Workday companies). It stays a first guess: I still check links before tailoring.
+- [ ] 12. [T] Personal job ranker, first version: learns from my own decisions, and is measured before it's shown.
+  - Embed each posting (title plus the duties and qualifications text) with a small local embedding model through Ollama (for example nomic-embed-text), and store the vectors.
+  - Train a simple model (logistic regression) on Add and Top pick vs Skip, using item 3's saved text. Leave out automatic clears ("No decision after N days") and closed or broken-link skips: they aren't about the job.
+  - Test it on my newest decisions after training on older ones. It must beat today's Fit (62%, or 56% without top picks; after item 2's fix, whatever Fit scores then) or it isn't shown.
+  - Show it as its own score next to Fit, with a "My taste" order on New matches and My list. Don't change Apply Rank or jobs.csv columns yet.
+  - Verify: I read the test report and try the new order on my real board.
+
+- [ ] 13. [T] The ranker keeps learning as I decide.
+  - Refit after each scan (seconds at this size), counting recent decisions more, since what I want is shifting.
+  - Keep a new version only if it beats the current one on my latest decisions. Log each version and its score.
+  - It never hides jobs: New matches still opens on Newest found, so I keep seeing jobs it scores low and it can learn when it's wrong.
+  - After item 16, outcomes (screen, interview, offer) count as stronger signals than Add.
+  - Verify: after a week of decisions, the log shows refits and whether each beat the version before.
+
+- [ ] 14. [T] SQLite behind the storage module for descriptions, decisions, scan history and state. Excel stays the source of truth for jobs and applications.
+- [ ] 15. [T] Check Email, once I've set up Gmail and tried the preview:
   - Dated round labels (recruiter screen, interview, final, offer), matching by requisition ID, and several applications at one company.
   - Compare results with and without Ollama. Keep Ollama until then.
-- [ ] 11. [T] Outcome capture (most of my applications still say "Applied"), then an Insights page: response rate by role and company, time to response, and which resume versions got interviews.
-- [ ] 12. [T+RB] Bring the Resume Builder into this repo as its own part of the app:
+- [ ] 16. [T] Outcome capture (most of my applications still say "Applied"; Check Email fills this in), then an Insights page:
+  - Response rate and time to response by role type, company group, tier, and days from posted to applied. resume_log.csv already records group, fit, tier and years asked when I applied.
+  - Show the count with every rate. Below about 20 responses in a group, say it's too few to judge.
+  - Which resume versions got interviews. Comparing single bullets waits until there are hundreds of responses, since company, role and timing matter far more than one bullet.
+  - Outcomes become labels for the ranker (item 13).
+- [ ] 17. [T+RB] Bring the Resume Builder into this repo as its own part of the app:
   - Code only. My bullet bank, resumes, packets, plans and logs stay out.
   - One board with tabs: New matches → My list → Resumes → Applied.
   - Its tailoring instructions become a /tailor skill.
   - Plan this one in detail with me first.
-- [ ] 13. [T+RB] Apply step: try workday-autofill (github.com/HarshadLambate/workday-autofill, MIT) on 3–5 real postings, running it once per job with that job's PDF (--resume). Then either wrap it or borrow its approach into the site modules. It must never click Submit; I do that.
+- [ ] 18. [T+RB] Apply step: try workday-autofill (github.com/HarshadLambate/workday-autofill, MIT) on 3–5 real postings, running it once per job with that job's PDF (--resume). Then either wrap it or borrow its approach into the site modules. It must never click Submit; I do that.
 
 Parked (don't start): Settings tab #58, setup quiz #59, starter packs #60, one-click app #69, a background tailoring runner (claude -p).
