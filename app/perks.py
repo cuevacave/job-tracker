@@ -60,7 +60,8 @@ def parse_date(s: str):
         y = int(m.group(3)) if m.group(3) else None
         y = y + 2000 if y and y < 100 else y
         return _mk(y, int(m.group(1)), int(m.group(2)))
-    m = re.search(r"\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+(\d{1,2})(?:st|nd|rd|th)?(?:,?\s+(20\d\d))?", s2)
+    # (?!\d): "Jan 2027" is a month and year, not Jan 20 ("close on - 2 Jan 2027" is read by the next pattern)
+    m = re.search(r"\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+(\d{1,2})(?!\d)(?:st|nd|rd|th)?(?:,?\s+(20\d\d))?", s2)
     if m:
         return _mk(int(m.group(3)) if m.group(3) else None, MONTHS[m.group(1)], int(m.group(2)))
     m = re.search(r"\b(\d{1,2})(?:st|nd|rd|th)?\s+(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?(?:,?\s+(20\d\d))?", s2)
@@ -221,13 +222,30 @@ def rules(text: str) -> dict:
             if mo and label not in [o[0] for o in other] and not negated(sent, mo.start(), mo.end()):
                 other.append((label, sent))
         # deadline
-        if "deadline" not in found and P["deadline"].search(sent) and not re.search(r"open until filled", low):
-            d = parse_date(sent)
+        if "deadline" not in found:
+            d = _deadline_in(sent)
             if d:
                 put("deadline", d, sent)
     if other:
         found["other_perks"] = (", ".join(o[0] for o in other), other[0][1])
     return found
+
+
+def _deadline_in(sent: str):
+    """The last day to apply, if this sentence states one ("applications accepted through Dec 18"), else None."""
+    if P["deadline"].search(sent) and not re.search(r"open until filled", sent.lower()):
+        return parse_date(sent)
+    return None
+
+
+def find_deadline(text: str):
+    """The posting's stated last day to apply (dt.date), or None. The rules only (no AI): fast enough for every job a
+    scan finds."""
+    for sent in sentences(text):
+        d = _deadline_in(sent)
+        if d:
+            return d
+    return None
 
 
 # ------------------------------------------------------------------ AI + verification
