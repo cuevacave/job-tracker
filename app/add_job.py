@@ -278,6 +278,8 @@ def use_hint(d, hint):
                 break
     if hint.get("posted") and not d.get("posted"):
         d["posted"] = hint["posted"]
+    if hint.get("deadline") and not d.get("deadline"):  # the deadline the scan already read
+        d["deadline"] = hint["deadline"]
     if hint.get("company") and (not d.get("company") or d.get("_company_sure") is False):
         d["company"], d["_company_sure"] = hint["company"], True
     return d

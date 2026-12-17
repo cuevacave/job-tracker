@@ -1749,6 +1749,28 @@ def register_eightfold_domains(wl):
                 pass
 
 
+SITE_DEADLINES = {}  # link -> the closing date the job site itself lists (ISO), from the last fetch or the cache
+
+
+def _cache_entry(link, text) -> dict:
+    e = {"d": today().isoformat(), "t": text[:20000]}
+    if SITE_DEADLINES.get(link):
+        e["dl"] = SITE_DEADLINES[link]
+    return e
+
+
+def deadline_of(link, desc, posted=None, found=None):
+    """A job's last day to apply: the date its site lists, else the one its posting states. None when there's none,
+    or when it's before the job was posted (a date from some other sentence)."""
+    import perks
+    from apply import _date
+    d = _date(SITE_DEADLINES.get(link)) or _date(perks.find_deadline(desc or ""))
+    start = _date(posted) or _date(found)
+    if d and start and d < start:
+        return None
+    return d
+
+
 def fetch_descriptions(cands: list) -> dict:
     """{link: description text or None}. Several companies at once; one site at a time per company (slow sites
     spaced out); 30-day cache so a filtered job isn't downloaded again tomorrow."""
@@ -1762,6 +1784,8 @@ def fetch_descriptions(cands: list) -> dict:
             out[link] = c["pj"]["_desc"]
         elif link in cache:
             out[link] = cache[link].get("t")
+            if cache[link].get("dl"):
+                SITE_DEADLINES[link] = cache[link]["dl"]
         elif link:
             todo.setdefault(urlparse(link).netloc.lower(), []).append(link)
 
@@ -1774,6 +1798,8 @@ def fetch_descriptions(cands: list) -> dict:
                 d = extract.extract(link, None)
                 text = d.get("description") or ""
                 res[link] = text if len(text) >= 200 else None
+                if d.get("deadline"):  # the closing date the job site lists on its own (Workday, Greenhouse...)
+                    SITE_DEADLINES[link] = str(d["deadline"])[:10]
             except Exception:
                 res[link] = None
             if i < len(links) - 1:
@@ -1786,7 +1812,7 @@ def fetch_descriptions(cands: list) -> dict:
                 for link, text in res.items():
                     out[link] = text
                     if text:
-                        cache[link] = {"d": today().isoformat(), "t": text[:20000]}
+                        cache[link] = _cache_entry(link, text)
         # one more try for the ones that failed: usually a busy site saying "slow down" for a moment
         retry = {}
         for host, links in todo.items():
@@ -1800,7 +1826,7 @@ def fetch_descriptions(cands: list) -> dict:
                     for link, text in res.items():
                         if text:
                             out[link] = text
-                            cache[link] = {"d": today().isoformat(), "t": text[:20000]}
+                            cache[link] = _cache_entry(link, text)
         _save_desc_cache(cache)
     return out
 
@@ -1830,6 +1856,7 @@ def check_requirements(cands: list, s) -> None:
             continue
         r = reqcheck.check(desc, s)
         row["requirements"], row["filtered"], c["kind"], c["evidence"] = r["requirements"], r["filtered"], r["kind"], r["evidence"]
+        row["deadline"] = deadline_of(c["pj"]["link"], desc, row.get("posted"), row.get("found"))
         local = local_only(desc, s)
         if local and not row["filtered"] and not str(row.get("area") or "").startswith("Home"):
             row["filtered"], c["kind"], c["evidence"] = f"local candidates only “{local[:90]}”", "local", local
@@ -1850,6 +1877,27 @@ def check_requirements(cands: list, s) -> None:
         q, _, _ = keyword_score(c["pj"]["title"], desc, kl["normal"], kl["core"], kl["common"], kl["minus"])
         if q is not None:
             row["quick"] = round(q, 1)
+
+
+def short_window_rows(rows: list, s) -> list:
+    """New matches that passed your filters and close soon after posting ("Watch: short window (days)"), soonest
+    deadline first."""
+    from apply import ApplyRules, _date
+    rules = ApplyRules(s, [])
+    out = [r for r in rows if not r.get("filtered") and rules.is_short(r.get("posted") or r.get("found"), r.get("deadline"))]
+    return sorted(out, key=lambda r: _date(r.get("deadline")))
+
+
+def short_window_note(rows: list, s) -> str:
+    """'Short window: Medtronic - Program Manager, closes Dec 18 (+1 more)', or '' when the scan found none."""
+    from apply import _date
+    short = short_window_rows(rows, s)
+    if not short:
+        return ""
+    r = short[0]
+    more = f" (+{len(short) - 1} more)" if len(short) > 1 else ""
+    return (f"Short window: {r.get('company')} - {str(r.get('title') or '')[:60]}, closes "
+            f"{_date(r.get('deadline')):%b %d}{more}. See New Matches.")
 
 
 def write_skipped(filtered: list):
@@ -2284,7 +2332,8 @@ def add_marked(tr, ai=None):
             res = add_job.add_one(tr, _NoAI(), r["link"], quick=True,
                                   hint={"title": r.get("title"), "location": r.get("location"),
                                         "company": r.get("company"), "source": r.get("source"),
-                                        "posted": to_date(r.get("posted")), "pay": r.get("pay")})
+                                        "posted": to_date(r.get("posted")), "pay": r.get("pay"),
+                                        "deadline": r.get("deadline")})
         except Exception as e:
             res = "unread"
             print(f"  ! {str(r.get('company'))[:18]} - {str(r.get('title'))[:45]}: {type(e).__name__}")
@@ -2484,10 +2533,11 @@ def fill_columns(tr, rows, force=False):
         m = re.match(r"\s*asks (\d+)\+ yrs", str(r.get("requirements") or ""))
         r["years"] = int(m.group(1)) if m else None
         # Fit (0-10, the same rules-based score To Apply uses, from the saved description) and the apply group
-        if force or r.get("fit") in (None, ""):
-            desc = (cache.get(r.get("link")) or {}).get("t") if isinstance(r.get("link"), str) else None
-            if desc:
-                r["fit"] = fit_of(t, desc, s)
+        desc = (cache.get(r.get("link")) or {}).get("t") if isinstance(r.get("link"), str) else None
+        if (force or r.get("fit") in (None, "")) and desc:
+            r["fit"] = fit_of(t, desc, s)
+        if r.get("deadline") in (None, "") and desc and str(r.get("action") or "").strip().lower() not in ("added", "dismiss", "dismissed"):
+            r["deadline"] = deadline_of(r.get("link"), desc, r.get("posted"), r.get("found"))  # rows found before this
         r["apply_group"] = rules.group(r.get("company"), r.get("link"))
 
 
@@ -2588,6 +2638,9 @@ def scan(tr, ai, priorities=None, area=None, deep=None):
         print(f"  ...and {len(found) - 40} more on the New Matches tab.")
     if n_grey:
         print(f"  +{n_grey} filtered (greyed on New Matches, with the reason)")
+    note = short_window_note(found, tr.s)
+    if note:
+        print(f"  ! {note}")
     try:
         ans = input("\n  Type numbers to add now (e.g. 1 3 4), or press Enter to finish\n"
                     "  (or mark Action = Add in Excel and choose 'a' next time): ").strip()

@@ -23,7 +23,7 @@ Gmail ──Check Email──> status updates, Activity Log, Needs Review       
 - **`reqcheck.py`** finds years of experience, degree fields and required skills.
 - **`geo.py`** places locations (Home / Area / Region / Remote / Elsewhere, using `places.json`).
 - **`scoring.py`** computes Fit and Priority. The optional local AI (Ollama, `common.AI`) helps with fit and extraction, and everything works without it.
-- **`apply.py`** is the one apply order used everywhere: My list, the To Apply tab, New Matches' "My order", and jobs.csv's Apply Rank. Starred jobs (★ in Notes) come first.
+- **`apply.py`** is the one apply order used everywhere: My list, the To Apply tab, New Matches' "My order", and jobs.csv's Apply Rank. Short-window jobs without a resume come first (deadline at most "Watch: short window (days)" after posting, soonest first), then starred jobs (★ in Notes).
 
 ## The scans
 - **Check Jobs** (`Check Jobs.command` → `watcher.py main()` → `run()`):

@@ -57,7 +57,22 @@ const ORDERS = [
   ["new", "Newest found"],
   ["mine", "My order"],
   ["years", "Fewest years"],
+  ["due", "Due soonest"],
 ];
+// "Closes Dec 18 (3 days)"; red when 3 or fewer days are left. Past deadlines: "Closed Dec 18?" (many stay open).
+function closes(o) {
+  if (!o.deadline) return "";
+  const [y, m, d] = o.deadline.split("-").map(Number),
+    day = new Date(y, m - 1, d).toLocaleDateString("en-US", { month: "short", day: "numeric" }),
+    n = o.days_left;
+  if (n < 0) return `<span class="dl past" title="The posting's deadline has passed; some stay open, so open the link to check">Closed ${day}?</span>`;
+  return `<span class="dl${n <= 3 ? " soon" : ""}">Closes ${day} (${n === 0 ? "today" : n === 1 ? "1 day" : n + " days"})</span>`;
+}
+function shortBadge(o) {
+  return o.short
+    ? `<span class="g sw" title="The posting gives only a few days between posting and its deadline (Settings: Watch: short window). These go first.">Short window</span>`
+    : "";
+}
 const filtered = () => tab === "review" || tab === "greyed";
 async function api(p, b) {
   const r = await fetch(
@@ -220,7 +235,7 @@ function label(k, v) {
   return m[v] ?? (k === "prio" ? "P" + v : v);
 }
 function summary() {
-  const on = [sort === "new" ? "newest found first" : sort === "years" ? "fewest years first" : "my order"].concat(
+  const on = [sort === "new" ? "newest found first" : sort === "years" ? "fewest years first" : sort === "due" ? "due soonest" : "my order"].concat(
     Object.keys(FL)
       .filter((k) => filt[k] && filt[k].length)
       .map((k) => FL[k][0] + " " + filt[k].map((v) => label(k, v)).join(", ")),
@@ -357,8 +372,8 @@ function render() {
         tab === "skipped" || tab === "interesting"
           ? `<button class="add" data-a="restore">Bring back</button>`
           : `<button class="add" data-a="add">Add<kbd>A</kbd></button><button class="star" data-a="star" title="Add it as a top pick: it goes to the top of My list">&#9733; Top pick<kbd>T</kbd></button><button class="skip" data-a="skip">Skip<kbd>S</kbd></button><button class="int" data-a="interesting">Interesting<kbd>I</kbd></button><button data-a="later">Later<kbd>L</kbd></button>${rbox("skip", reasons)}${rbox("interesting", ints)}`;
-      return `<div class="card" tabindex="0" data-i="${i}"><div class="top"><span class="co">${esc(c.company)}</span><span class="g ${esc(c.group)}">${esc(c.group)}</span>${c.role ? `<span class="g">${esc(c.role)}</span>` : ""}${c.prio ? `<span class="g">P${esc(c.prio)}</span>` : ""}${c.found && c.found === data.latest && tab === "review" ? `<span class="g new">New</span>` : ""}</div>
-<div class="ti">${esc(c.title)}</div><div class="facts"><span>Years <b>${c.years ?? "not stated"}</b></span><span>Fit <b>${c.fit ?? "?"}</b>/10</span><span>Pay <b>${esc(c.pay || "not listed")}</b></span><span>Posted <b>${c.posted ? esc(c.posted) + " (" + c.ago + "d ago)" : "?"}</b></span><span>Found <b>${c.found ? esc(c.found) : "?"}</b></span>${multi ? `<span><b>${c.rows.length}</b> locations</span>` : ""}</div>
+      return `<div class="card" tabindex="0" data-i="${i}"><div class="top"><span class="co">${esc(c.company)}</span><span class="g ${esc(c.group)}">${esc(c.group)}</span>${c.role ? `<span class="g">${esc(c.role)}</span>` : ""}${c.prio ? `<span class="g">P${esc(c.prio)}</span>` : ""}${c.found && c.found === data.latest && tab === "review" ? `<span class="g new">New</span>` : ""}${shortBadge(c)}</div>
+<div class="ti">${esc(c.title)}</div><div class="facts"><span>Years <b>${c.years ?? "not stated"}</b></span><span>Fit <b>${c.fit ?? "?"}</b>/10</span><span>Pay <b>${esc(c.pay || "not listed")}</b></span><span>Posted <b>${c.posted ? esc(c.posted) + " (" + c.ago + "d ago)" : "?"}</b></span><span>Found <b>${c.found ? esc(c.found) : "?"}</b></span>${c.deadline ? `<span>${closes(c)}</span>` : ""}${multi ? `<span><b>${c.rows.length}</b> locations</span>` : ""}</div>
 ${c.watch.length || c.flags.length ? `<div class="watch">${c.flags.map((w, i) => `<span class="w f" title="${esc((c.flag_tips || [])[i] || "")}">${esc(w)}</span>`).join("")}${c.watch.map((w) => `<span class="w">${esc(w)}</span>`).join("")}</div>` : ""}
 <div class="locs">${locs}</div>${c.requirements ? `<div class="req">Requirements: ${esc(c.requirements)}</div>` : ""}${c.filtered ? `<div class="grey">Filtered out: ${esc(c.filtered)}</div>` : ""}${c.reason != null && (tab === "skipped" || tab === "interesting") ? `<div class="grey">${tab === "skipped" ? "Skipped" : "Saved"} ${esc(c.when)}${c.reason ? ": " + esc(c.reason) : ""}</div>` : ""}
 ${c.fit_notes ? `<div class="notes">Fit: ${esc(c.fit_notes)}</div>` : ""}<details><summary>Description</summary><div class="desc">${c.description ? mark(c.description, c.watch) : "Not saved. Use the link above."}</div></details>
@@ -713,7 +728,7 @@ const HELP0 = $("#help").innerHTML;
 function setHelp() {
   $("#help").innerHTML =
     tab === "list"
-      ? "My list is the To Apply tab of your tracker. <b>Sort</b>: top picks (&#9733;) then Fit, then freshest (the apply order: the same as jobs.csv's Apply Rank, what the Resume Builder goes by), referrals first, or last added. <b>Group</b> filters to Referral, Top or Other companies. <b>Top pick</b> moves a job to the top; <b>Applied</b> moves it to Applied; <b>Not interested</b> or <b>Job closed / expired</b> takes it off (to the Closed tab); <b>Open posting</b> opens the job's page; <b>Copy posting</b> copies the full posting to paste into ChatGPT or Claude. <b>N/P</b> next/previous 5.<br>Changes go into the workbook when you press <b>Save</b> or <b>Done</b>."
+      ? "My list is the To Apply tab of your tracker. <b>Sort</b>: the apply order (short-window jobs without a resume first, soonest deadline on top; then top picks (&#9733;); then Fit, then freshest: the same as jobs.csv's Apply Rank, what the Resume Builder goes by), referrals first, last added, fewest years, or due soonest (upcoming deadlines first). A red <b>Closes</b> date = 3 or fewer days left. <b>Group</b> filters to Referral, Top or Other companies. <b>Top pick</b> moves a job to the top; <b>Applied</b> moves it to Applied; <b>Not interested</b> or <b>Job closed / expired</b> takes it off (to the Closed tab); <b>Open posting</b> opens the job's page; <b>Copy posting</b> copies the full posting to paste into ChatGPT or Claude. <b>N/P</b> next/previous 5.<br>Changes go into the workbook when you press <b>Save</b> or <b>Done</b>."
       : HELP0;
 }
 const LFL = {
@@ -728,10 +743,11 @@ let lwhich = "todo",
   lq = "",
   lsort = store.get("jt_lsort", "fit");
 const LSORTS = [
-  ["fit", "Top picks, then Fit"],
+  ["fit", "Apply order"],
   ["referral", "Referrals first"],
   ["added", "Last added"],
   ["years", "Fewest years"],
+  ["due", "Due soonest"],
 ];
 if (!LSORTS.some((x) => x[0] === lsort)) lsort = "fit";
 function lquery() {
@@ -772,7 +788,7 @@ function renderListBar() {
     })
     .join("");
   $("#filters").innerHTML =
-    `<div id="lbox"><div class="frow"><b>Show</b><button class="fc${lwhich === "todo" ? " on" : ""}" data-w="todo">To apply<span>(${T.todo ?? 0})</span></button><button class="fc${lwhich === "applied" ? " on" : ""}" data-w="applied">Applied<span>(${T.applied ?? 0})</span></button><span class="gap"></span><button class="fc${lall ? "" : " on"}" data-all="0">5 at a time</button><button class="fc${lall ? " on" : ""}" data-all="1">Show all</button></div>${lwhich === "todo" ? `<div class="frow"><b>Sort</b>${LSORTS.map(([k, l]) => `<button class="fc${lsort === k ? " on" : ""}" data-ls="${k}" title="${k === "fit" ? "The apply order: the same as jobs.csv's Apply Rank, what the Resume Builder goes by" : k === "referral" ? "Jobs at your referral companies first, then the rest; each part in the apply order" : k === "years" ? "Fewest years asked first (not stated last); each step in the apply order" : ""}">${l}</button>`).join("")}</div>` : ""}${chips}<div class="frow"><b>Search</b><input id="lq" placeholder="company, title, place or notes" value="${esc(lq)}"></div></div>`;
+    `<div id="lbox"><div class="frow"><b>Show</b><button class="fc${lwhich === "todo" ? " on" : ""}" data-w="todo">To apply<span>(${T.todo ?? 0})</span></button><button class="fc${lwhich === "applied" ? " on" : ""}" data-w="applied">Applied<span>(${T.applied ?? 0})</span></button><span class="gap"></span><button class="fc${lall ? "" : " on"}" data-all="0">5 at a time</button><button class="fc${lall ? " on" : ""}" data-all="1">Show all</button></div>${lwhich === "todo" ? `<div class="frow"><b>Sort</b>${LSORTS.map(([k, l]) => `<button class="fc${lsort === k ? " on" : ""}" data-ls="${k}" title="${k === "fit" ? "Short-window jobs without a resume first (soonest deadline on top), then top picks, then Fit: the same as jobs.csv's Apply Rank, what the Resume Builder goes by" : k === "due" ? "Jobs with an upcoming deadline first, soonest on top; then the rest in the apply order" : k === "referral" ? "Jobs at your referral companies first, then the rest; each part in the apply order" : k === "years" ? "Fewest years asked first (not stated last); each step in the apply order" : ""}">${l}</button>`).join("")}</div>` : ""}${chips}<div class="frow"><b>Search</b><input id="lq" placeholder="company, title, place or notes" value="${esc(lq)}"></div></div>`;
   $("#nudge").innerHTML = "";
   const B = $("#lbox");
   B.querySelectorAll("[data-w]").forEach(
@@ -834,6 +850,8 @@ function lbtns(j) {
 }
 function flags(j) {
   return (
+    shortBadge(j) +
+    closes(j) +
     (j.labels || []).map((f) => `<span class="g lcbad" title="${esc(f[1])}">${esc(f[0])}</span>`).join("") +
     (j.resume
       ? `<span class="g rb" title="A resume was made for it in the Resume Builder, but it isn't marked Submitted there">Resume built</span>`
@@ -855,7 +873,7 @@ function renderList() {
     return;
   }
   if (lall) {
-    L.innerHTML = `<table class="ltab"><thead><tr><th></th><th>Company</th><th>Job</th><th>Fit</th><th>Tier</th><th>${lwhich === "applied" ? "Applied" : lsort === "added" ? "Added" : lsort === "years" ? "Years" : "Posted"}</th><th></th></tr></thead><tbody>${data.jobs.map((j) => `<tr data-id="${esc(j.id)}"><td>${lwhich === "todo" ? `<button class="tpb${j.top ? " on" : ""}" data-l="${j.top ? "unstar" : "star"}" title="${j.top ? "Top pick (click to make it a regular job)" : "Make it a top pick"}">${j.top ? "&#9733;" : "&#9734;"}</button>` : ""}</td><td>${esc(j.company)}</td><td>${jtitle(j)}<div class="sub">${esc(j.location || "")}${j.pay ? " · " + esc(j.pay) : ""} ${flags(j)}</div></td><td>${j.fit ?? "?"}</td><td>${esc(j.tier)}</td><td>${esc(lwhich === "applied" ? j.applied || "" : lsort === "added" ? j.added || "?" : lsort === "years" ? (j.years ?? "not stated") : j.posted || "?")}</td><td class="rb">${lwhich === "applied" ? (j.status === "Applied" ? `<button data-l="unapply">Not applied</button>` : `<span class="sub">${esc(j.status || "")}</span> `) : `<button data-l="applied">Applied</button>${OUT}`}${j.link ? `<button data-l="open" title="Open the job posting">Open &#8599;</button>` : ""}<button data-l="copy">Copy</button></td></tr>`).join("")}</tbody></table>`;
+    L.innerHTML = `<table class="ltab"><thead><tr><th></th><th>Company</th><th>Job</th><th>Fit</th><th>Tier</th><th>${lwhich === "applied" ? "Applied" : lsort === "added" ? "Added" : lsort === "years" ? "Years" : lsort === "due" ? "Deadline" : "Posted"}</th><th></th></tr></thead><tbody>${data.jobs.map((j) => `<tr data-id="${esc(j.id)}"><td>${lwhich === "todo" ? `<button class="tpb${j.top ? " on" : ""}" data-l="${j.top ? "unstar" : "star"}" title="${j.top ? "Top pick (click to make it a regular job)" : "Make it a top pick"}">${j.top ? "&#9733;" : "&#9734;"}</button>` : ""}</td><td>${esc(j.company)}</td><td>${jtitle(j)}<div class="sub">${esc(j.location || "")}${j.pay ? " · " + esc(j.pay) : ""} ${flags(j)}</div></td><td>${j.fit ?? "?"}</td><td>${esc(j.tier)}</td><td>${esc(lwhich === "applied" ? j.applied || "" : lsort === "added" ? j.added || "?" : lsort === "years" ? (j.years ?? "not stated") : lsort === "due" ? j.deadline || "none" : j.posted || "?")}</td><td class="rb">${lwhich === "applied" ? (j.status === "Applied" ? `<button data-l="unapply">Not applied</button>` : `<span class="sub">${esc(j.status || "")}</span> `) : `<button data-l="applied">Applied</button>${OUT}`}${j.link ? `<button data-l="open" title="Open the job posting">Open &#8599;</button>` : ""}<button data-l="copy">Copy</button></td></tr>`).join("")}</tbody></table>`;
     N.innerHTML = `<span>${data.total} job(s)</span>`;
     return;
   }
@@ -864,7 +882,7 @@ function renderList() {
       (
         j,
       ) => `<div class="card" data-id="${esc(j.id)}"><div class="top">${j.top ? `<span class="g tp">&#9733; Top pick</span>` : ""}<span class="co">${esc(j.company)}</span><span class="g ${esc(j.group)}">${esc(j.group)}</span>${j.role ? `<span class="g">${esc(j.role)}</span>` : ""}${j.link_check ? `<span class="g${/^Closed|closed once/.test(j.link_check) ? " lcbad" : ""}">Link: ${esc(j.link_check)}</span>` : ""}${flags(j)}</div>
-<div class="ti">${jtitle(j)}</div><div class="facts"><span>Fit <b>${j.fit ?? "?"}</b>/10</span><span>Pay <b>${esc(j.pay || "not listed")}</b></span><span>${esc(j.location || "?")} · Tier <b>${esc(j.tier)}</b></span><span>Posted <b>${j.posted ? esc(j.posted) + (j.ago != null ? " (" + j.ago + "d ago)" : "") : "?"}</b></span>${j.deadline ? `<span>Deadline <b>${esc(j.deadline)}</b></span>` : ""}<span>Years <b>${esc(j.years ?? "not stated")}</b></span>${j.applied ? `<span>Applied <b>${esc(j.applied)}</b></span>` : ""}${j.added ? `<span>Added <b>${esc(j.added)}</b></span>` : ""}</div>
+<div class="ti">${jtitle(j)}</div><div class="facts"><span>Fit <b>${j.fit ?? "?"}</b>/10</span><span>Pay <b>${esc(j.pay || "not listed")}</b></span><span>${esc(j.location || "?")} · Tier <b>${esc(j.tier)}</b></span><span>Posted <b>${j.posted ? esc(j.posted) + (j.ago != null ? " (" + j.ago + "d ago)" : "") : "?"}</b></span>${j.deadline ? `<span>${closes(j)}</span>` : ""}<span>Years <b>${esc(j.years ?? "not stated")}</b></span>${j.applied ? `<span>Applied <b>${esc(j.applied)}</b></span>` : ""}${j.added ? `<span>Added <b>${esc(j.added)}</b></span>` : ""}</div>
 ${j.notes ? `<div class="notes">Notes: ${esc(j.notes)}</div>` : ""}${j.fit_notes ? `<div class="notes">Fit: ${esc(j.fit_notes)}</div>` : ""}<details><summary>Description</summary><div class="desc">${j.description ? esc(j.description) : "Not saved. Use the link above."}</div></details>
 <div class="btns">${lbtns(j)}</div></div>`,
     )

@@ -32,7 +32,7 @@ sys.path.insert(0, str(APP))
 
 import common  # noqa: E402
 import sheets  # noqa: E402
-from apply import ApplyRules, years_number  # noqa: E402
+from apply import ApplyRules, years_number, _date as apply_date  # noqa: E402
 
 DECISIONS = APP / "decisions.csv"
 SAVED = APP / "saved_postings"
@@ -362,6 +362,10 @@ def cards(show: str, f: dict = None, sort: str = "new"):
         if r.get("years") in (None, ""):
             y = years_number(r.get("requirements"))
             r["years"] = int(y) if y is not None else None
+        if r.get("deadline") in (None, "") and not r.get("_dl_read") and show not in ("skipped", "interesting"):
+            desc = (cache.get(r.get("link")) or {}).get("t")  # rows found before deadlines were read (once each)
+            r["deadline"] = watcher.deadline_of(r.get("link"), desc, r.get("posted"), r.get("found")) if desc else None
+            r["_dl_read"] = True
         r["apply_group"] = rules.group(r.get("company"), r.get("link"))
     groups = {}
     for r in rows:
@@ -380,10 +384,32 @@ def cards(show: str, f: dict = None, sort: str = "new"):
             y = years_of(g[0])
             fd = max((d for d in (_found(r) for r in g) if d), default=None)
             k = (y is None, y or 0, -(fd.toordinal() if fd else 0), k)
-        out.append((later, k, g))
+        elif sort == "due":  # an upcoming deadline first, soonest on top; then the rest in your apply order
+            k = (due_key(g[0].get("deadline")), k)
+        # short-window jobs go on top whatever the order (in "My order" and "Due soonest" they already are)
+        short = rules.is_short(g[0].get("posted") or g[0].get("found"), g[0].get("deadline"))
+        out.append((later, (0 if short else 1,) + (k if isinstance(k, tuple) else (k,)), g))
     out.sort(key=lambda x: (x[0], x[1]))
     keep, counts = apply_filters([g for _, _, g in out], f)
     return s, keep, counts
+
+
+def days_left(deadline):
+    """Days until the deadline (0 = today), or None when there's no deadline."""
+    d = apply_date(deadline)
+    return (d - dt.date.today()).days if d else None
+
+
+def due_key(deadline) -> tuple:
+    """"Due soonest": an upcoming deadline first, soonest on top; past or no deadline after."""
+    n = days_left(deadline)
+    return (0, n) if n is not None and n >= 0 else (1, 0)
+
+
+def deadline_json(posted, deadline, rules) -> dict:
+    d = apply_date(deadline)
+    return {"deadline": d.isoformat() if d else None, "days_left": days_left(d),
+            "short": bool(d) and rules.is_short(posted, d)}
 
 
 def card_json(g: list, s: dict) -> dict:
@@ -414,6 +440,7 @@ def card_json(g: list, s: dict) -> dict:
         "flags": [f[0] for f in job_flags(desc, s)], "flag_tips": [f[1] for f in job_flags(desc, s)],
         "description": desc, "reason": first.get("_reason"), "when": first.get("_when"),
         "tier": card_attrs(g)["tier"], "prio": first.get("co_priority"),
+        **deadline_json(first.get("posted") or first.get("found"), first.get("deadline"), ApplyRules(s, _VIEW.get("wl") or [])),
         "found": (lambda d: d.isoformat() if d else None)(max((d for d in (_found(r) for r in g) if d), default=None)),
         "rows": [{"key": r.get("key"), "location": r.get("location"), "area": r.get("area"), "tier": r.get("loc_tier"),
                   "link": r.get("link"), "pay": r.get("pay"), "years": r.get("years")} for r in g],
@@ -501,6 +528,8 @@ def list_jobs(which: str, f: dict, sort: str = "fit") -> tuple:
                                  rules.job_key(j)))
     elif sort == "years":  # fewest years asked first (not stated after), each step in the apply order
         jobs.sort(key=lambda j: (years_of(j, "years_req") is None, years_of(j, "years_req") or 0, rules.job_key(j)))
+    elif sort == "due":  # an upcoming deadline first, soonest on top; then the rest in the apply order
+        jobs.sort(key=lambda j: (due_key(j.get("deadline")), rules.job_key(j)))
     else:
         jobs.sort(key=rules.job_key)
     attrs = [_job_attrs(j, rules) for j in jobs]
@@ -550,7 +579,8 @@ def job_json(j: dict, rules, lc_state, full: bool) -> dict:
            "fit": j.get("fit_score"), "fit_notes": fn, "location": j.get("location"),
            "tier": _job_attrs(j, rules)["tier"], "group": _job_attrs(j, rules)["grp"], "role": j.get("role_type"),
            "pay": common.fmt_pay(j.get("pay_min"), j.get("pay_max"), j.get("pay_unit")) if j.get("pay_min") else None,
-           "posted": posted.isoformat() if posted else None, "ago": _days_ago(posted), "deadline": _iso(j.get("deadline")),
+           "posted": posted.isoformat() if posted else None, "ago": _days_ago(posted),
+           **deadline_json(j.get("posted") or j.get("date_added"), j.get("deadline"), rules),
            "years": j.get("years_req"), "link": j.get("link"), "link_check": lc, "status": j.get("status"),
            "applied": _iso(j.get("date_applied")), "added": _iso(j.get("date_added")),
            "resume": bool(j.get("resume")) and j.get("applied") != "Yes",

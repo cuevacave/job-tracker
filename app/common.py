@@ -340,6 +340,10 @@ SETTINGS = [
     ("watch_days", "Watch: scan window (days)", 14,
      "The most a daily scan looks back. Each scan covers the days since that company was last scanned (+2), at "
      "least 7. Postings without a date are always checked.", False, None),
+    ("watch_short_window", "Watch: short window (days)", 7,
+     "A job whose deadline is this many days or fewer after it was posted is a short-window job: a badge and the top "
+     "of New matches, a Mac notification when a scan finds one, and first in the apply order (before top picks) "
+     "until it has a resume or the deadline passes. 0 = off.", False, None),
     ("watch_first_days", "Watch: first scan looks back (days)", 60,
      "A company's first scan checks the postings from this many days back (a small company: all of them), so jobs "
      "posted before you added it aren't missed. Catch up on My Job Board > Settings uses it too.", False, None),

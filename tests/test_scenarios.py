@@ -67,6 +67,18 @@ def test_scans_section_and_buttons(fresh_app):
     assert "ALL PASS" in run("scans_ui.py", fresh_app)
 
 
+def test_short_window(fresh_app):
+    """Deadlines read when a job is found (Medtronic's "2 Jan 2027"), short windows, the apply order (short window
+    before top picks), the New Matches Deadline column and the scan's notification."""
+    assert "ALL PASS" in run("short_window.py", fresh_app)
+
+
+@browser
+def test_short_window_on_board(fresh_app):
+    """The Short window badge, "Closes ..." (red at 3 days or fewer), short-window jobs on top, Due soonest."""
+    assert "ALL PASS" in run("short_window_ui.py", fresh_app)
+
+
 def test_check_email_preview(fresh_app):
     """Check Email's preview saves nothing and lists what would change; a person's name doesn't match a company."""
     assert "ALL PASS" in run("email_preview.py", fresh_app)

@@ -23,7 +23,7 @@ It's built for people who apply to a lot of jobs and are tired of copying titles
   - [Check Email](#check-email)
   - [Rescore Jobs](#rescore-jobs)
 - [The spreadsheet](#the-spreadsheet)
-- [The apply order](#the-apply-order), [Top picks](#top-picks) and [How Fit works](#how-fit-works)
+- [The apply order](#the-apply-order), [Short-window postings](#short-window-postings), [Top picks](#top-picks) and [How Fit works](#how-fit-works)
 - [Using a resume builder](#using-a-resume-builder)
 - [How the Priority score works](#how-the-priority-score-works)
 - [Adding a company](#adding-a-company)
@@ -220,18 +220,18 @@ The tabs: **New matches** (jobs the scans found, to decide on) · **My list** (t
 - **New matches** shows your undecided New Matches, 5 at a time. **It opens on everything, newest found first**, so the jobs from the latest scan are on top with a green **New** tag. For your preferences press **My order** (the [apply order](#the-apply-order)) and **Tier 1-2**; **Clear filters** brings everything back. Each job shows its company and group, title, years asked, Fit, pay, posted date, locations and tiers, requirements, the fit notes, and the full saved description (click **Description** or press **E**). The link is there too.
 - **Watch-out words** (Settings) are highlighted on the job and in its description, e.g. security clearance, travel or PE license (change them to subjects you want to read closely, like thermal or CFD). They never hide a job.
 - **The same job in several places** is one card listing each location; tick the ones you want and press Add (the others count as skipped).
-- **Order:** **Newest found**, **My order** or **Fewest years** (fewest years asked first, "not stated" after them, then newest). It changes only the order; your filters stay. Next to it, **Tier 1-2** shows only Tier 1, 2 and unclear places, and **Clear filters** shows everything again.
+- **Order:** **Newest found**, **My order**, **Fewest years** (fewest years asked first, "not stated" after them, then newest) or **Due soonest** (an upcoming deadline first, soonest on top). [Short-window](#short-window-postings) jobs stay on top in every order. It changes only the order; your filters stay. Next to it, **Tier 1-2** shows only Tier 1, 2 and unclear places, and **Clear filters** shows everything again.
 - **Filters** (press **F** to fold them away): Tier, Years asked, Posted (this week, last 2 weeks, older), Role Type, **Track** (Engineering, or Other engineering / adjacent: program, customer-facing, sales and supply roles) and a search box; under **More filters**: Found (latest scan, this week, older), company Priority, Group (Referral/Top/Other) and Pay listed. Tap a chip to show only those; tap again to undo; no chip in a row = all of them. Each chip shows how many jobs you'd see. The board opens on everything, newest found first, each time. When a Tier filter leaves 5 or fewer jobs, a note offers to include the other tiers. (Tier 3-4 only has jobs from companies without a lower **Max Tier** on the Watchlist: the scan doesn't keep jobs outside a company's Max Tier. Raise it to see them from the next scan, or deep scan the company for older ones.)
 - **Add (A)** puts the job on My list (the same as Check Jobs > a). **★ Top pick (T)** adds it as a [top pick](#top-picks), at the top of My list. **Skip (S)** dismisses it; press a number for a reason (yours are on Settings > **Review: skip reasons**), **O** to type your own, or Enter for none. **Later (L)** moves it to the end for now.
 - **Interesting (I)** is for jobs that aren't a fit now but are worth keeping an eye on or a side project (a cool company, a stretch role...). Pick a reason the same way (Settings > **Review: interesting reasons**). The job leaves New Matches and goes on the **Interesting** tab of the workbook, and the full posting text is saved in `app/saved_postings` (the tab links to it), so you still have it after the posting is taken down.
 - When you've decided on all 5, the next 5 load. **Next 5 (N)** passes over the ones you haven't decided and shows the 5 after them; at the end of the list the board goes back to the top, to the jobs you passed. Your decisions are recorded as you go and written to the workbook (and the jobs you added put on My list) when you press **Save to workbook** or **Done: save and close**, or close the Terminal window. If the tracker is open in Excel, close it first; anything not saved yet is saved the next time you open the screen.
-- **My list** is the **To Apply** tab of the workbook, in the [apply order](#the-apply-order): top picks first, then by Fit. Each job shows its company, title, Fit, pay, place and tier, posted date, deadline, years asked, the latest link check, your notes and the description. The buttons:
+- **My list** is the **To Apply** tab of the workbook, in the [apply order](#the-apply-order): short-window jobs first, then top picks, then by Fit. Each job shows its company, title, Fit, pay, place and tier, posted date, deadline, years asked, the latest link check, your notes and the description. The buttons:
   - **★ Top pick** moves it to the top (**Not a top pick** undoes it).
   - **Applied** moves it to **Applied** (switch at the top: **To apply / Applied**). On Applied, **Not applied** moves a job back if you pressed it by mistake. If you use a resume builder that writes `resume_log.csv`, jobs you submit there move to Applied by themselves.
   - **Not interested** (status Skipped) or **Job closed / expired** (status Expired) takes it off My list; both go to the Closed tab of the workbook.
   - **Open posting ↗** opens the job's page in a new tab (every card on New matches, Interesting and Skipped has one too; key **O**).
   - **Copy posting** copies the whole posting (title, company, place, pay, link and the text), ready to paste into ChatGPT, Claude or your notes to tailor your resume.
-  - **Sort:** **Top picks, then Fit** (the default: the [apply order](#the-apply-order), the same as jobs.csv's Apply Rank, which the Resume Builder goes by), **Referrals first**, **Last added** or **Fewest years**. The **Group** filter shows just Referral, Top or Other companies; **Track** shows Engineering or Other engineering / adjacent.
+  - **Sort:** **Apply order** (the default: the [apply order](#the-apply-order), the same as jobs.csv's Apply Rank, which the Resume Builder goes by), **Referrals first**, **Last added**, **Fewest years** or **Due soonest**. The **Group** filter shows just Referral, Top or Other companies; **Track** shows Engineering or Other engineering / adjacent.
   - **Labels:** **Resume built** = a resume was made for it in the Resume Builder but it isn't marked Submitted there. **Same title as #150 (applied)** = a different posting with the same title at that company, one you applied to.
   - **5 at a time** or **Show all** (a compact table); filters by Tier, Group and Role, and a search box. After each change, **Undo** appears at the top until you change something else.
   - Like everything on the board, these changes are written to the workbook when you press **Save** or **Done**.
@@ -295,19 +295,31 @@ After changing your keywords, background, pay target or AI model, double-click *
 
 One order decides what to apply to first, everywhere: My list, the To Apply tab, New Matches' **My order** view, the daily link check of your top jobs, and jobs.csv's **Apply Rank** (what the Resume Builder goes by).
 
-1. **[Top picks](#top-picks)** first.
-2. Then **Fit**, in whole points: every 9.x before every 8.x.
-3. Within the same point, the **freshest** first.
-4. Then the exact Fit.
+1. **Short-window jobs** without a resume yet, soonest deadline first (see [Short-window postings](#short-window-postings)).
+2. Then **[top picks](#top-picks)**.
+3. Then **Fit**, in whole points: every 9.x before every 8.x.
+4. Within the same point, the **freshest** first.
+5. Then the exact Fit.
 
 - **Freshest** combines the posted date and the deadline: a job never counts as older than the days it has left before its deadline, minus one. Posted 4 days ago with 1 day left counts as posted today, so it comes before a job posted yesterday; posted a month ago with a week left counts as 6 days old. A passed deadline is ignored (many stay open; the daily link check catches closed ones).
 - **Location, company group and years asked aren't part of the order.** Use the filters for them (Tier, Group, Years), or make the jobs you care most about top picks. On My list, **Referrals first** puts jobs at your referral companies on top (each part still in the apply order).
 - **Groups** (Settings, or My Job Board's Settings tab): **Apply: referral companies** and **Apply: top companies**, comma-separated; every other company is Other. They set each job's Group (the Group filter, and Apply Group in jobs.csv). Names match like Co. Priority does, so a job filed under a company's legal name still counts.
 - **Fit** is the same 0-10 score on New Matches and To Apply (see [How Fit works](#how-fit-works)); the AI can refine it on To Apply with Rescore Jobs.
 
+### Short-window postings
+
+Some companies close a posting a few days after it goes up, and say so in the posting ("the application window for this opening will close on 2 Jan 2027"). Each scan reads that deadline (or the closing date the job site itself lists) for every job it finds. New Matches has a **Deadline** column, red when 3 or fewer days are left, and each job on My Job Board shows **Closes Dec 18 (3 days)**.
+
+- A job is **short-window** when its deadline is **Watch: short window (days)** (default 7) or fewer days after it was posted. If the posting has no date, the day it was found counts. 0 turns this off.
+- Short-window jobs get a red **Short window** badge and sit at the top of New matches, whatever the order.
+- When a scan (the daily scan or Catch up) finds one that passes your filters, you get a Mac notification naming it.
+- On My list, a short-window job without a resume comes first in the apply order, before top picks, soonest deadline on top. That's jobs.csv's Apply Rank too, so the Resume Builder tailors it first. Once it has a resume, or its deadline passes, it goes back to its usual place.
+- **Due soonest** (an order on New matches and My list) puts every job with an upcoming deadline first, soonest on top, then the rest in the usual order.
+- Most companies don't post a deadline. Those jobs work as before.
+
 ### Top picks
 
-Make the jobs you most want to apply to **top picks** and they go first: at the top of My list (the To Apply tab), and Apply Rank 1, 2, ... in jobs.csv (what a resume builder sorts by). There's no extra column: a top pick has a **★** at the start of its **Notes**, and its **Fit** shows **10** with the note "★ Top pick (fit set to 10)". Top picks are ordered among themselves by the usual rules.
+Make the jobs you most want to apply to **top picks** and they go first (after [short-window](#short-window-postings) jobs): at the top of My list (the To Apply tab), and Apply Rank 1, 2, ... in jobs.csv (what a resume builder sorts by). There's no extra column: a top pick has a **★** at the start of its **Notes**, and its **Fit** shows **10** with the note "★ Top pick (fit set to 10)". Top picks are ordered among themselves by the usual rules.
 
 - **Make one:** ★ Top pick (T) on a new match or on My list, the Top pick box under + Add a job, "Top pick?" in Add Job (or `t` for a job you already have), or in Excel type `*` at the start of the job's Notes (it becomes ★ on the next run).
 - **Undo:** Not a top pick on My list, or delete the ★ from Notes. On the next run the real Fit comes back.

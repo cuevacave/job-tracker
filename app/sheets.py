@@ -220,7 +220,7 @@ HOW_TO = [
     ("JOB TRACKER: QUICK GUIDE", "title"),
     ("", None),
     ("THE TABS", "h"),
-    ("To Apply - jobs you haven't applied to yet, best first. Jobs closing within 3 days get a boost and a red Days Left.", None),
+    ("To Apply - jobs you haven't applied to yet, best first: short-window jobs (a deadline a week or less after posting) without a resume, then top picks, then the rest. Jobs closing within 3 days get a red Days Left.", None),
     ("Applied - jobs in progress. Anything with a Next Action is at the top.", None),
     ("Closed - Rejected, Ghosted, Withdrawn, Skipped (decided not to apply) and Declined.", None),
     ("Jobs move between tabs automatically every time you run Add Job or Check Email.", None),
@@ -321,9 +321,9 @@ WL_HEAD = ["Company", "Careers link", "Extra title keywords", "Active", "Priorit
 WL_KEYS = ["company", "url", "keywords", "active", "priority", "max_tier", "notes", "where", "system", "checked", "result",
            "feed"]
 WL_INPUTS = 7  # yellow columns you fill in
-NM_HEAD = ["Found", "Company", "Title", "Track", "Role Type", "Location", "Area", "Tier", "Years", "Fit", "Apply Group", "Co. Priority", "Posted", "Days Ago", "Quick Fit", "Pay", "Requirements",
+NM_HEAD = ["Found", "Company", "Title", "Track", "Role Type", "Location", "Area", "Tier", "Years", "Fit", "Apply Group", "Co. Priority", "Posted", "Days Ago", "Deadline", "Quick Fit", "Pay", "Requirements",
            "Filtered", "Link", "Same Job, Other Links", "Action", "Source", "Key"]
-NM_KEYS = ["found", "company", "title", "track", "role_type", "location", "area", "loc_tier", "years", "fit", "apply_group", "co_priority", "posted", "ago", "quick", "pay", "requirements",
+NM_KEYS = ["found", "company", "title", "track", "role_type", "location", "area", "loc_tier", "years", "fit", "apply_group", "co_priority", "posted", "ago", "deadline", "quick", "pay", "requirements",
            "filtered", "link", "copies", "action", "source", "key"]
 
 
@@ -424,7 +424,7 @@ def write_new_matches(wb, rows, n_new=0):
         wb.remove(wb["New Matches"])
     ws = wb.create_sheet("New Matches", idx)
     ws.sheet_properties.tabColor = "F79009"
-    _hdr(ws, NM_HEAD, [10, 18, 44, 14, 18, 26, 24, 6, 7, 6, 11, 8, 10, 8, 9, 18, 30, 34, 40, 30, 10, 13, 6])
+    _hdr(ws, NM_HEAD, [10, 18, 44, 14, 18, 26, 24, 6, 7, 6, 11, 8, 10, 8, 10, 9, 18, 30, 34, 40, 30, 10, 13, 6])
     col = {k: i + 1 for i, k in enumerate(NM_KEYS)}
     L = {k: gcl(i) for k, i in col.items()}
     ws.freeze_panes = "D2"
@@ -435,7 +435,7 @@ def write_new_matches(wb, rows, n_new=0):
             c = ws.cell(i, j, v)
             c.border = GRID  # light lines on every cell, so highlighted rows keep their squares
             c.font = BODY
-            if k in ("found", "posted"):
+            if k in ("found", "posted", "deadline"):
                 c.number_format = "m/d/yy"
             if k in ("requirements", "filtered", "pay", "copies"):
                 c.alignment = Alignment(wrap_text=False, vertical="top")
@@ -465,6 +465,10 @@ def write_new_matches(wb, rows, n_new=0):
     ag = L["ago"]
     ws.conditional_formatting.add(f"{ag}2:{ag}{last + 300}", FormulaRule(
         formula=[f"AND(ISNUMBER({ag}2),{ag}2<=7)"], fill=_cf("D1FADF"), font=Font(color="05603A")))
+    dl = L["deadline"]  # red: closes within 3 days
+    ws.conditional_formatting.add(f"{dl}2:{dl}{last + 300}", FormulaRule(
+        formula=[f"AND(ISNUMBER({dl}2),{dl}2-TODAY()>=0,{dl}2-TODAY()<=3)"], fill=_cf("FEE4E2"),
+        font=Font(color="B42318", bold=True)))
     return ws
 
 

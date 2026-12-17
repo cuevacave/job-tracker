@@ -184,6 +184,7 @@ def catchup_main():
         save(st)
         notify(f"Catch-up done: {len(found)} new match(es), {len(best)} in Tier 1-2. See New Matches."
                if found else "Catch-up done: no new matching jobs.", "Job Tracker: catch-up")
+        notify_short(shown, tr.s)
     except Exception:
         buf.close()
         log("The catch-up stopped with an error:\n" + traceback.format_exc())
@@ -201,6 +202,18 @@ def catchup_main():
             pass
         if awake:
             awake.terminate()
+
+
+def notify_short(shown: list, s):
+    """A separate notification when the scan found a short-window job that passes your filters."""
+    try:
+        import watcher
+        note = watcher.short_window_note(shown, s)
+    except Exception:
+        note = ""
+    if note:
+        log(note)
+        notify(note, "Job Tracker: closes soon")
 
 
 def notify(msg: str, title: str = "Job Tracker"):
@@ -483,6 +496,7 @@ def main():
                    "Job Tracker: new jobs")
         elif not left:
             notify("Daily scan done: no new matching jobs today.")
+        notify_short(shown, tr.s)
         if left:
             notify(f"{len(left)} compan{'ies' if len(left) != 1 else 'y'} couldn't be read; "
                    f"{'they are' if len(left) != 1 else 'it is'} tried again at :30.", "Job Tracker: scan not finished")

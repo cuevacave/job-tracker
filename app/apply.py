@@ -1,6 +1,8 @@
 """The one apply order, used everywhere: My list, the To Apply tab, New Matches' "My order" view, the daily link check
 of your top jobs, and jobs.csv's Apply Rank (what the Resume Builder goes by).
-  1. top picks (a ★ in Notes) first
+  0. short-window jobs without a resume yet (deadline at most "Watch: short window (days)" after posting, and not
+     passed), soonest deadline first
+  1. top picks (a ★ in Notes)
   2. then Fit, in whole points: 9.x before 8.x
   3. within the same point, the freshest first: a job never counts as older than the days it has left before its
      deadline (posted 4 days ago with 1 day left = as urgent as one posted today)
@@ -35,6 +37,14 @@ def effective_age(posted, deadline=None, today=None) -> int:
     if d and d >= today:
         age = min(age, max(0, (d - today).days - 1))
     return max(0, age)
+
+
+def short_window(posted, deadline, days, today=None) -> bool:
+    """The posting gives days or fewer between posting and its deadline, and the deadline hasn't passed."""
+    p, d = _date(posted), _date(deadline)
+    if not (p and d) or not days or days <= 0:
+        return False
+    return d >= (today or dt.date.today()) and (d - p).days <= days
 
 
 def _list(v) -> list:
@@ -74,6 +84,8 @@ class ApplyRules:
         self.norm, self.site_key = Tracker._norm_name, Tracker._site_key
         self.referral = [self.norm(x) for x in _list(s.get("apply_referral"))]
         self.top = [self.norm(x) for x in _list(s.get("apply_top"))]
+        self.short_days = _num(s.get("watch_short_window"))
+        self.short_days = 7 if self.short_days is None else self.short_days
         # the company behind a job's link (a Medtronic job filed under 'COV Covidien LP')
         self.sites = {}
         for w in watchlist or []:
@@ -114,13 +126,26 @@ class ApplyRules:
         fv = f if f is not None else 5.0  # no Fit (no keywords yet): the middle
         return (-int(min(10.0, max(0.0, fv))), effective_age(posted, deadline), -fv)
 
+    def is_short(self, posted, deadline) -> bool:
+        return short_window(posted, deadline, self.short_days)
+
+    def _first(self, short: bool, deadline, star: bool) -> tuple:
+        """Where a job goes before the rest of the order: short window first (soonest deadline on top), then top
+        picks, then everything else."""
+        if short:
+            return (0, _date(deadline).toordinal())
+        return (1 if star else 2, 0)
+
     def job_key(self, j: dict):
-        """For a tracker job (To Apply / jobs.csv). Starred jobs (a ★ in Notes) come first of all."""
-        return (0 if starred(j) else 1,) + self.key(j.get("company"), j.get("link"), j.get("loc_tier"), j.get("years_req"), j.get("fit_score"),
+        """For a tracker job (To Apply / jobs.csv): short-window jobs without a resume first, then top picks (a ★ in
+        Notes), then the rest."""
+        short = not j.get("resume") and self.is_short(j.get("posted") or j.get("date_added"), j.get("deadline"))
+        return self._first(short, j.get("deadline"), starred(j)) + self.key(j.get("company"), j.get("link"), j.get("loc_tier"), j.get("years_req"), j.get("fit_score"),
                         j.get("posted") or j.get("date_added"), j.get("deadline"))
 
     def row_key(self, r: dict):
-        """For a New Matches row."""
-        return (1,) + self.key(r.get("company"), r.get("link"), r.get("loc_tier"),
+        """For a New Matches row: short-window jobs first."""
+        short = self.is_short(r.get("posted") or r.get("found"), r.get("deadline"))
+        return self._first(short, r.get("deadline"), False) + self.key(r.get("company"), r.get("link"), r.get("loc_tier"),
                         r.get("years") if r.get("years") not in (None, "") else r.get("requirements"),
                         r.get("fit"), r.get("posted") or r.get("found"))
