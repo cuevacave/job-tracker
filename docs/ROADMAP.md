@@ -13,7 +13,7 @@ An item is done only when I've verified it works.
   - Nothing to install, since my folder already has these. Write the new commit hash to app/installed_from.txt in my folder.
   - Verify: I run Check Email and pick the preview (once Gmail is set up; until then, just confirm it shows the 1/2 choice).
 
-- [ ] 1. [T] Catch short-window postings. Some companies close certain postings 2–4 days after they go up. Medtronic states its closing date in the posting ("We anticipate the application window for this opening will close on - 2 Jan 2027"). The tracker already reads deadlines for To Apply jobs (perks.py) but not for New matches.
+- [x] 1. [T] Catch short-window postings. Some companies close certain postings 2–4 days after they go up. Medtronic states its closing date in the posting ("We anticipate the application window for this opening will close on - 2 Jan 2027"). The tracker already reads deadlines for To Apply jobs (perks.py) but not for New matches.
   a. Read the deadline when a job is found, and show it on New matches cards, like "Closes Dec 18 (3 days)".
   b. Short window = deadline minus posted date of 7 days or less, as a setting I can change. Give these jobs a badge and put them at the top of New matches.
   c. Show a Mac notification when a scan finds a short-window job that passes my filters.
