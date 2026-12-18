@@ -36,3 +36,4 @@ __pycache__/
 # local notes for Claude (machine paths, status)
 CLAUDE.local.md
 .venv/
+app/decision_texts.jsonl.gz

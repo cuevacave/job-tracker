@@ -190,7 +190,7 @@ function skipBar() {
     .map(([v, l, n]) => `<button class="fc${swhy === v ? " on" : ""}" data-why="${v}">${l}<span>(${n})</span></button>`)
     .join(
       "",
-    )}</div><div class="frow"><b>Search</b><input id="sq" placeholder="company, title, place or reason" value="${esc(sq)}"></div></div>`;
+    )}</div><div class="frow"><b>Search</b><input id="sq" placeholder="company, title, place or reason" value="${esc(sq)}"></div>${data.kept ? `<div class="hint" id="kept">Posting text kept for ${data.kept[0]} of ${data.kept[1]} jobs you've decided on (some were never read: filtered by title, or the site didn't answer).</div>` : ""}</div>`;
   $("#filters")
     .querySelectorAll("[data-why]")
     .forEach(

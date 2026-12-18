@@ -31,6 +31,7 @@ APP = Path(__file__).resolve().parent
 sys.path.insert(0, str(APP))
 
 import common  # noqa: E402
+import kept_texts  # noqa: E402
 import sheets  # noqa: E402
 from apply import ApplyRules, years_number, _date as apply_date  # noqa: E402
 
@@ -88,7 +89,21 @@ def log_decision(action: str, reason: str, row: dict):
         w.writerow([now.date().isoformat(), now.strftime("%H:%M"), action, reason or "", row.get("company"),
                     row.get("title"), row.get("location"), row.get("loc_tier"), row.get("years"), row.get("fit"),
                     row.get("apply_group"), row.get("pay"), _plain(row.get("posted")), row.get("link"), row.get("key"),
-                    json.dumps({k: _plain(v) for k, v in row.items()}, default=str)])
+                    json.dumps({k: _plain(v) for k, v in row.items() if k != "description"}, default=str)])
+    if action not in kept_texts.SKIP_ACTIONS:
+        try:  # keep the posting's text for good (the cache forgets it after 30 days); never blocks a decision
+            text = row.get("description") or (_cache().get(row.get("link")) or {}).get("t")
+            kept_texts.keep(row.get("key"), row.get("link"), text, row.get("company"), row.get("title"))
+        except Exception:
+            pass
+
+
+def backfill_texts(jobs=()) -> int:
+    """Keep the text of jobs decided before texts were kept (or whose save failed). Never raises."""
+    try:
+        return kept_texts.backfill(read_decisions(), jobs)
+    except Exception:
+        return 0
 
 
 def read_decisions() -> list:
@@ -417,6 +432,8 @@ def card_json(g: list, s: dict) -> dict:
     cache = _cache()
     first = g[0]
     desc = (cache.get(first.get("link")) or {}).get("t") or ""
+    if not desc and first.get("_reason") is not None:  # Skipped / Interesting: the text kept with your decision
+        desc = kept_texts.text_for(first.get("key"), first.get("link")) or ""
     words = [w.strip() for w in str(s.get("review_watch_outs") or "").split(",") if w.strip()]
     notes = ""
     if desc:
@@ -635,7 +652,7 @@ def list_act(body: dict) -> dict:
                    "link": j.get("link"), "posted": j.get("posted")}
             p["decisions"].append({"key": key, "action": action, "reason": "", "id": jid,
                                    "row": {k: _plain(v) for k, v in row.items()}})
-            log_decision(action, "My list", row)
+            log_decision(action, "My list", dict(row, description=j.get("description")))
         save_pending(p)
     return status()
 
@@ -1023,7 +1040,8 @@ class Handler(BaseHTTPRequestHandler):
                 part = all_cards[start:start + PAGE]
                 latest = max((d for g in all_cards for d in (_found(r) for r in g) if d), default=None)
                 far, rest = clear_days(s)
-                return self._send({**status(), "total": len(all_cards), "start": start, "wrapped": wrapped,
+                kept = kept_texts.counts(read_decisions()) if q.get("show") == "skipped" else None
+                return self._send({**status(), "total": len(all_cards), "kept": kept, "start": start, "wrapped": wrapped,
                                    "counts": counts, "clears": recent_clears(), "clear_far": far, "clear_days": rest,
                                    "latest": latest.isoformat() if latest else None,
                                    "cards": [card_json(g, s) for g in part]})
@@ -1103,6 +1121,7 @@ def main():
         print("  Saving decisions left from last time...")
         print("  " + apply_now().get("message", ""))
     threading.Timer(0.5, lambda: webbrowser.open(url)).start()
+    threading.Thread(target=lambda: backfill_texts(view() and _VIEW.get("jobs")), daemon=True).start()
 
     def stop(*_):
         raise KeyboardInterrupt  # closing the Terminal window or Ctrl+C: save, then quit

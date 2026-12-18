@@ -93,3 +93,14 @@ def test_check_tools_start(fresh_app, script):
     out = p.stdout + p.stderr
     assert p.returncode == 0 and "Traceback" not in out, out[-3000:]
     assert "Nothing in your tracker was changed" in out, out[-3000:]
+
+
+def test_kept_texts(fresh_app):
+    """Posting text kept for every decision, keyed like decisions.csv; backfill from cache, workbook, saved_postings."""
+    assert "ALL PASS" in run("kept_texts.py", fresh_app)
+
+
+@browser
+def test_kept_texts_on_board(fresh_app):
+    """The Skipped tab's "Posting text kept for X of Y" line, and a card whose cache entry is gone."""
+    assert "ALL PASS" in run("kept_texts.py", fresh_app, "ui")

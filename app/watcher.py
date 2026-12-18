@@ -2275,6 +2275,11 @@ def run(tr, interactive=True, priorities=None, area=None, deep=None, resume=Fals
     except Exception as e:  # never let this stop a scan
         n_clear = 0
         print(f"\n  ! Couldn't move undecided jobs to Skipped ({type(e).__name__}: {e}).")
+    try:  # keep the posting text of every job you've decided on, before the 30-day cache forgets it
+        import review
+        review.backfill_texts(tr.jobs)
+    except Exception:
+        pass
     if n_clear:
         print(f"\n  Moved {n_clear} job{'s' if n_clear != 1 else ''} you hadn't decided on to Skipped on My Job Board "
               f"(reason 'No decision after N days'). Bring back there puts one back.")

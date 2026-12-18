@@ -324,6 +324,11 @@ summary {
   font-size: 13px;
   color: var(--mut);
 }
+#kept {
+  font-size: 13px;
+  color: var(--mut);
+  margin-top: 4px;
+}
 a {
   color: var(--acc);
 }
