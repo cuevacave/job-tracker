@@ -390,8 +390,18 @@ def required_years(desc: str):
     return best
 
 
+def title_hits(title, s, extra=(), only=False):
+    """The title keywords you asked for (Settings > Watch: title keywords, plus a company's extra ones) that this
+    title matches, without quotes. Used by the scan and by Fit, so both treat a senior word the same way."""
+    terms = list(extra) if (only and extra) else split_list((s or {}).get("watch_terms")) + list(extra)
+    return terms, [t.strip("\"“”'") for t in terms if title_has(t, title)]
+
+
 def level_score(req, my_years, title="", s=None):
-    if is_senior_title(title, s) if (s is None or str(s.get("watch_skip_senior") or "Yes").lower().startswith("y")) \
+    # a senior word that's part of a title keyword you asked for doesn't count, as in the scan:
+    # 'Associate Program Manager' with the keyword 'associate program manager' is not senior ('Senior ...' still is)
+    if senior_reason(title, s, title_hits(title, s)[1]) is not None \
+            if (s is None or str(s.get("watch_skip_senior") or "Yes").lower().startswith("y")) \
             else is_senior_title(title, {}):
         return 1.0
     if req is None:
@@ -419,6 +429,7 @@ def kw_lists(s) -> dict:
 
 
 W_CORE, W_NORMAL, W_COMMON = 2.0, 1.0, 0.3
+PM_ROLE = "Project / Product Mgmt"
 KW_TARGET = 10.0  # this much credit = 10/10 (e.g. five core skills each mentioned twice)
 
 
@@ -549,9 +560,16 @@ def fit(job: dict, s: dict, ai=None):
     lvl = level_score(req, my_years, title, s)
     kl = kw_lists(s)
     target = target_title(title, s, kl["minus"])
-    kw, hits, missing = keyword_score(title, desc, kl["normal"], kl["core"], kl["common"], kl["minus"],
-                                      soft_minus=bool(target))
     rb, role = role_bonus(title, s)
+    # project / program roles: their postings talk about schedules and stakeholders, not CAD, so their own word
+    # list counts too, and one passing mention of a minus word ('cloud') doesn't count against them
+    pm = role_of(title, s) == PM_ROLE
+    normal = kl["normal"]
+    if pm:
+        have = {k.lower() for k in kl["core"] + kl["normal"]}
+        normal = normal + [k for k in split_list(s.get("fit_pm_keywords")) if k.lower() not in have]
+    kw, hits, missing = keyword_score(title, desc, normal, kl["core"], kl["common"], kl["minus"],
+                                      soft_minus=bool(target) or pm)
     entry = bool(target) and any(_level_rx(w).search(title) for w in split_list(s.get("fit_entry_words")))
 
     ai_res = None

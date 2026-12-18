@@ -28,7 +28,7 @@ from requests import ConnectionError as NetError, HTTPError, Timeout
 
 import geo
 from common import APP_DIR, OLD_TRACKS, Tracker, num, split_list, today, to_date
-from scoring import _kw_rx, is_senior_title, keyword_score, kw_lists, role_of, senior_reason, title_has, title_rx, track_of
+from scoring import _kw_rx, is_senior_title, keyword_score, kw_lists, role_of, senior_reason, title_has, title_hits, title_rx, track_of
 
 STATE_PATH = APP_DIR / "watch_state.json"
 UA = ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) "
@@ -1553,8 +1553,7 @@ def parse_keywords(v):
 
 
 def title_ok(title, s, extra_terms, only=False):
-    terms = list(extra_terms) if (only and extra_terms) else split_list(s.get("watch_terms")) + list(extra_terms)
-    hit = [t.strip("\"“”'") for t in terms if title_has(t, title)]
+    terms, hit = title_hits(title, s, extra_terms, only)
     if terms and not hit:
         return False, "no title keyword"
     # a skip/senior word that is part of a title term you asked for doesn't count:

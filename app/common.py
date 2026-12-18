@@ -166,6 +166,13 @@ SETTINGS = [
     (H, "PRIORITY: FIT", None, None, False, None),
     ("fit_keywords", "Fit keywords", "", "Specific skills/tools/domains, comma-separated; phrases work (e.g. mechanical design, "
      "SolidWorks, medical device). Title matches count most; benefits/legal text is ignored. 6-15 specific terms beat generic words.", True, None),
+    ("fit_pm_keywords", "Fit keywords: project/program roles",
+     "project management, program management, schedule, milestones, stakeholders, cross-functional, risk management, "
+     "budget, phase-gate, product lifecycle, launch, voice of customer, requirements, roadmap, MS Project, Smartsheet, "
+     "PMP, NPI",
+     "Extra Fit keywords for jobs whose Role Type is Project / Product Mgmt (project/program/product manager, project "
+     "engineer, program planner). They count like Fit keywords, on top of your own, because these postings talk about "
+     "schedules and stakeholders more than tools. For these jobs one passing mention of a minus word doesn't count.", True, None),
     ("fit_core", "Fit: core keywords (count double)", "",
      "The skills and domains that define the jobs you want most, comma-separated (e.g. injection molding, DFM, "
      "medical device). Each counts twice as much as a Fit keyword. Blank = none.", True, None),
@@ -257,7 +264,7 @@ SETTINGS = [
     ("role_early", "Role type: Rotational / Early Career", "rotational, rotation program, early career, development program, new grad, capstone, leadership program",
      "Titles with one of these words get Role Type = Rotational / Early Career (checked first). Role types are checked top "
      "to bottom; the first that matches wins (anything else = Other).", True, None),
-    ("role_pm", "Role type: Project / Product Mgmt", "project manager, product manager, program manager, product owner, technical program, project coordinator, program coordinator, project engineer",
+    ("role_pm", "Role type: Project / Product Mgmt", "project manager, product manager, program manager, product owner, technical program, project coordinator, program coordinator, project engineer, program planner",
      "Titles with one of these words get Role Type = Project / Product Mgmt. Role types are checked top to bottom; the first that "
      "matches wins (anything else = Other).", True, None),
     ("role_apps", "Role type: Applications & Field", "applications engineer, application engineer, field service, field applications, field engineer, service engineer, customer engineer, sales engineer, solutions engineer, technical support, product support, support engineer, install engineer, installation engineer, applications",
@@ -404,6 +411,7 @@ def track_label(t):
 OLD_DEFAULTS = {
     "track_other": ["applications engineer, application engineer, field applications, field service, field engineer, sales engineer, solutions engineer, customer engineer, customer success, technical support, product support, project manager, product manager, program manager, product owner, technical program, project coordinator, program coordinator, consultant, business analyst"],
     "role_systems": ["systems engineer, system engineer, systems, integration"],
+    "role_pm": ["project manager, product manager, program manager, product owner, technical program, project coordinator, program coordinator, project engineer"],
     "watch_senior_words": ["Senior, Sr, Snr, Staff, Principal, Prin, Princ, Lead, Leader, Manager, Mgr, Director, Dir, "
                            "Head of, Chief, Vice President, VP, SVP, EVP, Distinguished, Fellow"],
     "watch_my_fields": ["engineering, mechanical, MechE, BSME, MSME, civil, structural, aerospace, mechatronics, robotics, "
