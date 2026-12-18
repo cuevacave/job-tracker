@@ -27,7 +27,7 @@ An item is done only when I've verified it works.
   - Report how Fit compares with my Add/Skip decisions before and after. Today an added job outscores a skipped one 62% of the time (56% without top picks, whose Fit is forced to 10).
   - Verify: Associate/Technical Program Manager postings no longer show Level 1, and their Fit looks right to me on my board.
 
-- [ ] 3. [T] Keep the posting text for every job I decide on. Skipped and filtered jobs keep their description only 30 days (desc_cache.json), and decisions.csv has no description, so the text a ranker would learn from (item 12) disappears.
+- [x] 3. [T] Keep the posting text for every job I decide on. Skipped and filtered jobs keep their description only 30 days (desc_cache.json), and decisions.csv has no description, so the text a ranker would learn from (item 12) disappears.
   - Save the text with each Add, Top pick, Skip and Interesting decision, keyed like decisions.csv (compressed is fine). Backfill whatever the cache still has.
   - Personal data: gitignored, never committed.
   - Verify: the count of saved texts matches my decisions, and a job I skipped over 30 days ago still has its text.
