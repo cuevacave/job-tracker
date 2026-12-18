@@ -87,5 +87,9 @@ For each restructure item, verify that a real scan finds the same results as bef
   - Its tailoring instructions become a /tailor skill.
   - Plan this one in detail with me first.
 - [ ] 18. [T+RB] Apply step: try workday-autofill (github.com/HarshadLambate/workday-autofill, MIT) on 3–5 real postings, running it once per job with that job's PDF (--resume). Then either wrap it or borrow its approach into the site modules. It must never click Submit; I do that.
+- [ ] 19. [T] Audit deadline reading, so short windows aren't missed (follows item 1). Today 37 of about 1,700 saved postings give a deadline we can read.
+  - For a sample of postings from every job-site system (Workday, Greenhouse, Eightfold, Apple, Google and so on), compare the deadline we read with the posting and with the site's own closing-date field, where its feed or job page has one.
+  - Report what's missed (other wordings, relative windows like "7 days from posting", dates only in the site's data), fix what we can, and add each wording we find as a test.
+  - Verify: I read the report, and a missed deadline from it now shows on my board.
 
 Parked (don't start): Settings tab #58, setup quiz #59, starter packs #60, one-click app #69, a background tailoring runner (claude -p).
