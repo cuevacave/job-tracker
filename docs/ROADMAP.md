@@ -22,7 +22,7 @@ An item is done only when I've verified it works.
   Jobs with no deadline behave as they do today. Most companies don't post one.
   Verify: I check the badges, order and "Due soonest" on my real board, and see a notification after the next scan that finds one.
 
-- [ ] 2. [T] Fit: titles with "Manager" are scored as senior. "Manager" is on Watch: senior-level title words, so Fit gives "Associate Program Manager" and "Technical Program Manager I" Level 1 and roughly halves the score (all 9 manager titles on My list today). The scan already ignores a senior word that's part of a title keyword I asked for; Fit doesn't. Use the same rule in Fit.
+- [x] 2. [T] Fit: titles with "Manager" are scored as senior. "Manager" is on Watch: senior-level title words, so Fit gives "Associate Program Manager" and "Technical Program Manager I" Level 1 and roughly halves the score (all 9 manager titles on My list today). The scan already ignores a senior word that's part of a title keyword I asked for; Fit doesn't. Use the same rule in Fit.
   - Also look at why program, project and product roles score 0-3 even though I add most of them (31 of 41): few mechanical keywords, and minus words like "cloud". Propose a fix in the plan; don't just raise numbers.
   - Report how Fit compares with my Add/Skip decisions before and after. Today an added job outscores a skipped one 62% of the time (56% without top picks, whose Fit is forced to 10).
   - Verify: Associate/Technical Program Manager postings no longer show Level 1, and their Fit looks right to me on my board.
