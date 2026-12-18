@@ -77,7 +77,7 @@ Gmail ──Check Email──> status updates, Activity Log, Needs Review       
 | `archive.csv` | common | old Expired/Skipped jobs |
 | `debug/`, `backups/`, `saved_postings/` | various | logs and diagnostics, workbook and code backups, saved posting text |
 
-Each module loads and saves its own files today (roadmap item 8 puts them behind one storage module).
+Each module loads and saves its own files today (roadmap item 9 puts them behind one storage module).
 
 ## The Resume Builder handoff
 - **jobs.csv** (folder root) is written by `Tracker.export_csv()` on every save, written to a temp file and then swapped in.
