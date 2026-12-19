@@ -49,7 +49,7 @@ An item is done only when I've verified it works.
   - I start it from a chat (for example "benchmark Sonnet medium") or a .command. Per job it records tokens used, time, whether the check passed first try, MUST FIX rounds and page units. Plan how to read token usage.
   - Quality: compare each new plan with the resume I approved (wording IDs, skills, posting requirements covered), plus a blind side-by-side page where I pick the better resume without knowing which run made it.
   - Save every run to a results file, so a model, an effort level or a code change can be compared with the baseline.
-  - Rough starting point: my weekly usage went from 11% to 16% around the item 4 batch (Dec 18, asked for 30).
+  - Rough starting point: my weekly usage went from 11% to 16% over the item 4 batch of 28 resumes (Dec 18), about 0.18 points each.
   - Verify: I run it on today's setup and one other model, and read the comparison.
 
 Restructure, with no behavior change. Lay the code out so a second app (the Resume Builder) can sit beside the tracker later as an optional part (item 18): tracker code, shared code (settings, storage, web server) and the board each in a clear place. Propose the layout in item 7's plan.
