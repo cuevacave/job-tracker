@@ -32,6 +32,7 @@ sys.path.insert(0, str(APP))
 
 import common  # noqa: E402
 import kept_texts  # noqa: E402
+import posting_days  # noqa: E402
 import sheets  # noqa: E402
 from apply import ApplyRules, years_number, _date as apply_date  # noqa: E402
 
@@ -427,6 +428,34 @@ def deadline_json(posted, deadline, rules) -> dict:
             "short": bool(d) and rules.is_short(posted, d)}
 
 
+def open_json(company, posted, deadline, rules) -> dict:
+    """How long this company's postings usually stay open, and whether they often close fast (posting_days.py)."""
+    try:
+        return posting_days.for_job(posting_days.current(int(rules.short_days or 7)), company, apply_date(posted),
+                                    apply_date(deadline), rules.short_days)
+    except Exception:  # only informs: never in the way of a card
+        return {"open_days": None, "open_more": False, "fast": None}
+
+
+def open_table(s: dict, rules) -> dict:
+    """Settings > How long postings stay open: every active company, fastest first; not enough data last."""
+    import watcher
+    short = int(rules.short_days or 7)
+    try:
+        if not scan_running():  # the first time: from what's already saved (a scan does it itself)
+            posting_days.ensure_seeded(_VIEW["rows"], read_decisions())
+        stats = posting_days.current(short)
+    except Exception:
+        stats = {}
+    names = sorted({str(w.get("company") or "").strip() for w in _VIEW["wl"] if watcher.is_active(w)} - {""},
+                   key=str.lower)
+    none = {"days": None, "more": False, "fast": 0, "watched": 0, "closed": 0, "rough": False, "enough": False}
+    rows = [{"company": n, **(stats.get(n) or none)} for n in names]
+    rows.sort(key=lambda r: (not r["enough"], r["more"], r["days"] or 0, -r["fast"]) if r["enough"]
+              else (True, False, -r["watched"], 0))
+    return {"days": short, "rows": rows, "min_watched": posting_days.MIN_WATCHED, "min_closed": posting_days.MIN_CLOSED}
+
+
 def card_json(g: list, s: dict) -> dict:
     import scoring
     cache = _cache()
@@ -458,6 +487,8 @@ def card_json(g: list, s: dict) -> dict:
         "description": desc, "reason": first.get("_reason"), "when": first.get("_when"),
         "tier": card_attrs(g)["tier"], "prio": first.get("co_priority"),
         **deadline_json(first.get("posted") or first.get("found"), first.get("deadline"), ApplyRules(s, _VIEW.get("wl") or [])),
+        **open_json(first.get("company"), first.get("posted") or first.get("found"), first.get("deadline"),
+                    ApplyRules(s, _VIEW.get("wl") or [])),
         "found": (lambda d: d.isoformat() if d else None)(max((d for d in (_found(r) for r in g) if d), default=None)),
         "rows": [{"key": r.get("key"), "location": r.get("location"), "area": r.get("area"), "tier": r.get("loc_tier"),
                   "link": r.get("link"), "pay": r.get("pay"), "years": r.get("years")} for r in g],
@@ -598,6 +629,7 @@ def job_json(j: dict, rules, lc_state, full: bool) -> dict:
            "pay": common.fmt_pay(j.get("pay_min"), j.get("pay_max"), j.get("pay_unit")) if j.get("pay_min") else None,
            "posted": posted.isoformat() if posted else None, "ago": _days_ago(posted),
            **deadline_json(j.get("posted") or j.get("date_added"), j.get("deadline"), rules),
+           **open_json(j.get("company"), j.get("posted") or j.get("date_added"), j.get("deadline"), rules),
            "years": j.get("years_req"), "link": j.get("link"), "link_check": lc, "status": j.get("status"),
            "applied": _iso(j.get("date_applied")), "added": _iso(j.get("date_added")),
            "resume": bool(j.get("resume")) and j.get("applied") != "Yes",
@@ -957,7 +989,7 @@ def scans_info() -> dict:
     """For the Settings tab and the long-break note: the automatic scan, Catch up, and the last scan."""
     import auto_scan
     import watcher
-    s, _, _ = view()
+    s, rules, _ = view()
     st = auto_scan.load()
     running = scan_running()
     cu = st.get("catchup") or {}
@@ -980,7 +1012,8 @@ def scans_info() -> dict:
             "first_days": watcher.first_days(s), "cap": int(common.num(s.get("watch_days"), 14)),
             "companies": sorted((w.get("company") or "") for w in active if w.get("company")),
             "last_scan": last.isoformat() if last else None,
-            "days_since": (dt.date.today() - last).days if last else None, "gap": ws.get("gap")}
+            "days_since": (dt.date.today() - last).days if last else None, "gap": ws.get("gap"),
+            "open": open_table(s, rules)}
 
 
 def status() -> dict:

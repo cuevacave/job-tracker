@@ -642,7 +642,35 @@ a {
 .dl.past {
   text-decoration: line-through;
 }
+.g.fast {
+  white-space: nowrap;
+  background: #fef0c7;
+  color: #93370d;
+  font-weight: 600;
+}
+.uo {
+  margin: 0 4px;
+  font-size: 12.5px;
+  color: var(--mut);
+  white-space: nowrap;
+}
+.ot {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 14px;
+  margin: 4px 0;
+}
+.ot th,
+.ot td {
+  text-align: left;
+  padding: 5px 10px 5px 0;
+  border-bottom: 1px solid var(--line);
+}
 @media (prefers-color-scheme: dark) {
+  .g.fast {
+    background: #42300a;
+    color: #fdb022;
+  }
   .g.sw,
   .dl.soon {
     background: #4a1a17;

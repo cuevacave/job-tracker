@@ -250,6 +250,16 @@ def expire_closed(tr, verbose=True, limit=None) -> dict:
     if not limit:
         st["link_check"] = today().isoformat()
     save_state(st)
+    try:  # the same answers show how long each company's postings stay open
+        import posting_days
+        import review
+        rec = posting_days.load()
+        keys = {d.get("Link"): d.get("Key") for d in review.read_decisions()}
+        keys.update({r["link"]: r.get("key") for r in nm_open})
+        if posting_days.link_results(rec, res, keys):
+            posting_days.save(rec)
+    except Exception:  # noqa: BLE001 - only informs the board
+        pass
     if verbose:
         unknown = sum(1 for v in res.values() if v == "unknown")
         print(f" done ({time.time() - t0:.0f}s)")

@@ -98,6 +98,7 @@ For each restructure item, verify that a real scan finds the same results as bef
   - Verify: after a week of decisions, the log shows refits and whether each beat the version before.
 
 - [ ] 17. [T] Measure the link check against my own calls. Every expired or broken-link decision I record in the Resume Builder (job_decisions.csv) is a known answer. Report where the checker is wrong and fix what we can (for example, "still in the company's feed" for Workday companies). It stays a first guess: I still check links before tailoring.
+  - Start with Eightfold and Google: as of Dec 18 the checker had never found a closed job there (143 and 41 links), so it probably can't tell. Item 7's record skips their links for that reason.
 - [ ] 18. [T] Audit deadline reading, so short windows aren't missed (follows item 1). Today 37 of about 1,700 saved postings give a deadline we can read.
   - For a sample of postings from every job-site system (Workday, Greenhouse, Eightfold, Apple, Google and so on), compare the deadline we read with the posting and with the site's own closing-date field, where its feed or job page has one.
   - Report what's missed (other wordings, relative windows like "7 days from posting", dates only in the site's data), fix what we can, and add each wording we find as a test.

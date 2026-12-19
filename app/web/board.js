@@ -73,6 +73,20 @@ function shortBadge(o) {
     ? `<span class="g sw" title="The posting gives only a few days between posting and its deadline (Settings: Watch: short window). These go first.">Short window</span>`
     : "";
 }
+// "Often closes fast": no deadline given, but this company's postings often close within days. Only a hint: it doesn't
+// change the order.
+function fastBadge(o) {
+  const f = o.fast;
+  return f
+    ? `<span class="g fast" title="No deadline given. About ${f.share}% of this company's postings closed within ${f.days} days (${f.watched} watched${f.rough ? "; rough so far" : ""}). A hint only: it doesn't change the order.">Often closes fast</span>`
+    : "";
+}
+const openFor = (o) => `${o.open_more ? "more than" : "about"} ${o.open_days} day${o.open_days === 1 ? "" : "s"}`;
+function usuallyOpen(o) {
+  return o.open_days == null
+    ? ""
+    : `<span class="uo" title="How long this company's postings usually stay up, from your scans. See Settings.">Usually open ${openFor(o)}</span>`;
+}
 const filtered = () => tab === "review" || tab === "greyed";
 async function api(p, b) {
   const r = await fetch(
@@ -372,8 +386,8 @@ function render() {
         tab === "skipped" || tab === "interesting"
           ? `<button class="add" data-a="restore">Bring back</button>`
           : `<button class="add" data-a="add">Add<kbd>A</kbd></button><button class="star" data-a="star" title="Add it as a top pick: it goes to the top of My list">&#9733; Top pick<kbd>T</kbd></button><button class="skip" data-a="skip">Skip<kbd>S</kbd></button><button class="int" data-a="interesting">Interesting<kbd>I</kbd></button><button data-a="later">Later<kbd>L</kbd></button>${rbox("skip", reasons)}${rbox("interesting", ints)}`;
-      return `<div class="card" tabindex="0" data-i="${i}"><div class="top"><span class="co">${esc(c.company)}</span><span class="g ${esc(c.group)}">${esc(c.group)}</span>${c.role ? `<span class="g">${esc(c.role)}</span>` : ""}${c.prio ? `<span class="g">P${esc(c.prio)}</span>` : ""}${c.found && c.found === data.latest && tab === "review" ? `<span class="g new">New</span>` : ""}${shortBadge(c)}</div>
-<div class="ti">${esc(c.title)}</div><div class="facts"><span>Years <b>${c.years ?? "not stated"}</b></span><span>Fit <b>${c.fit ?? "?"}</b>/10</span><span>Pay <b>${esc(c.pay || "not listed")}</b></span><span>Posted <b>${c.posted ? esc(c.posted) + " (" + c.ago + "d ago)" : "?"}</b></span><span>Found <b>${c.found ? esc(c.found) : "?"}</b></span>${c.deadline ? `<span>${closes(c)}</span>` : ""}${multi ? `<span><b>${c.rows.length}</b> locations</span>` : ""}</div>
+      return `<div class="card" tabindex="0" data-i="${i}"><div class="top"><span class="co">${esc(c.company)}</span><span class="g ${esc(c.group)}">${esc(c.group)}</span>${c.role ? `<span class="g">${esc(c.role)}</span>` : ""}${c.prio ? `<span class="g">P${esc(c.prio)}</span>` : ""}${c.found && c.found === data.latest && tab === "review" ? `<span class="g new">New</span>` : ""}${shortBadge(c)}${fastBadge(c)}</div>
+<div class="ti">${esc(c.title)}</div><div class="facts"><span>Years <b>${c.years ?? "not stated"}</b></span><span>Fit <b>${c.fit ?? "?"}</b>/10</span><span>Pay <b>${esc(c.pay || "not listed")}</b></span><span>Posted <b>${c.posted ? esc(c.posted) + " (" + c.ago + "d ago)" : "?"}</b></span><span>Found <b>${c.found ? esc(c.found) : "?"}</b></span>${c.deadline ? `<span>${closes(c)}</span>` : ""}${usuallyOpen(c)}${multi ? `<span><b>${c.rows.length}</b> locations</span>` : ""}</div>
 ${c.watch.length || c.flags.length ? `<div class="watch">${c.flags.map((w, i) => `<span class="w f" title="${esc((c.flag_tips || [])[i] || "")}">${esc(w)}</span>`).join("")}${c.watch.map((w) => `<span class="w">${esc(w)}</span>`).join("")}</div>` : ""}
 <div class="locs">${locs}</div>${c.requirements ? `<div class="req">Requirements: ${esc(c.requirements)}</div>` : ""}${c.filtered ? `<div class="grey">Filtered out: ${esc(c.filtered)}</div>` : ""}${c.reason != null && (tab === "skipped" || tab === "interesting") ? `<div class="grey">${tab === "skipped" ? "Skipped" : "Saved"} ${esc(c.when)}${c.reason ? ": " + esc(c.reason) : ""}</div>` : ""}
 ${c.fit_notes ? `<div class="notes">Fit: ${esc(c.fit_notes)}</div>` : ""}<details><summary>Description</summary><div class="desc">${c.description ? mark(c.description, c.watch) : "Not saved. Use the link above."}</div></details>
@@ -482,7 +496,7 @@ function days(v) {
 async function settings() {
   const s = await api("/api/settings");
   $("#nav").innerHTML = "";
-  $("#list").innerHTML = `<div class="card set" id="scanbox"></div><div class="card set">
+  $("#list").innerHTML = `<div class="card set" id="scanbox"></div><div class="card set" id="openbox"></div><div class="card set">
 <label>Referral companies</label><textarea id="s_ref" rows="2">${esc(s.apply_referral || "")}</textarea>
 <label>Top companies</label><textarea id="s_top" rows="4">${esc(s.apply_top || "")}</textarea><div class="hint">Comma-separated. These set each job's Group (a filter here, Apply Group in jobs.csv); they don't change the order. Every other company is Other.</div>
 <label>Watch-out words</label><textarea id="s_watch" rows="3">${esc(s.review_watch_outs || "")}</textarea><div class="hint">Highlighted on each job (never hidden).</div>
@@ -547,11 +561,29 @@ function scansHTML(sc) {
         : "";
   return `<h3 style="margin:0 0 6px">Scans</h3>${auto}<label>Catch up on the last ${sc.first_days} days</label><div><select id="s_cuco"><option value="">All companies</option>${sc.companies.map((x) => `<option>${esc(x)}</option>`).join("")}</select> <button class="act" id="s_cu" ${run || sc.running ? "disabled" : ""}>Catch up</button>${sc.running && !run ? ` <span class="sub">(a scan is running)</span>` : ""}</div><div class="hint">Checks postings from the last ${sc.first_days} days that are still open, with your current settings. Use it after changing keywords, skip words or places, or after a long break. Jobs you've already been shown, skipped or saved aren't repeated. ${last} It runs in the background: keep the tracker closed in Excel until it's done.</div>${line}`;
 }
+function openHTML(o) {
+  const ok = o.rows.filter((r) => r.enough),
+    no = o.rows.filter((r) => !r.enough);
+  const table = ok.length
+    ? `<table class="ot"><thead><tr><th>Company</th><th>Usually open</th><th>Closed within ${o.days} days</th><th>Postings watched</th></tr></thead><tbody>${ok
+        .map(
+          (r) =>
+            `<tr><td>${esc(r.company)}</td><td>${openFor({ open_days: r.days, open_more: r.more })}${r.rough ? ` <span class="sub" title="Partly from the older weekly link checks, which can be a week or more off">rough</span>` : ""}</td><td>${Math.round(r.fast * 100)}%</td><td>${r.watched} <span class="sub">(${r.closed} closed)</span></td></tr>`,
+        )
+        .join("")}</tbody></table>`
+    : `<div>Not enough data yet. Each daily scan adds to it; expect the first companies after a week or two.</div>`;
+  return `<h3 style="margin:0 0 6px">How long postings stay open</h3>${table}<div class="hint">Most companies don't post a deadline, so this shows how long their postings usually last, fastest first. It comes from your scans and link checks. "Usually open" is when about half have closed.</div>${no.length ? `<details><summary>Not enough data yet: ${nco(no.length)}</summary><div class="hint">A company needs ${o.min_watched} postings watched and ${o.min_closed} closed.</div><div class="sub">${no.map((r) => `${esc(r.company)} (${r.watched})`).join(", ")}</div></details>` : ""}`;
+}
 async function renderScans() {
   const sc = await getScans(),
     B = $("#scanbox");
   if (!B || tab !== "settings") return;
   B.innerHTML = scansHTML(sc);
+  if ($("#openbox") && sc.open) {
+    const shown = !!$("#openbox details[open]");
+    $("#openbox").innerHTML = openHTML(sc.open);
+    if (shown && $("#openbox details")) $("#openbox details").open = true;
+  }
   if ($("#s_auto"))
     $("#s_auto").onclick = async () => {
       $("#s_auto").disabled = true;
@@ -851,7 +883,9 @@ function lbtns(j) {
 function flags(j) {
   return (
     shortBadge(j) +
+    fastBadge(j) +
     closes(j) +
+    (lwhich === "applied" ? "" : usuallyOpen(j)) +
     (j.labels || []).map((f) => `<span class="g lcbad" title="${esc(f[1])}">${esc(f[0])}</span>`).join("") +
     (j.resume
       ? `<span class="g rb" title="A resume was made for it in the Resume Builder, but it isn't marked Submitted there">Resume built</span>`

@@ -37,6 +37,7 @@ Gmail ──Check Email──> status updates, Activity Log, Needs Review       
   - The scan writes `app/debug/titles.csv` (previous run: `titles-previous.csv`), `skipped.csv` and `unread.txt` for diagnosis.
   - `add_marked` adds rows marked Add (the Add Job flow). `recheck_matches` re-filters existing rows after a settings change.
 - **Link check** (`linkcheck.py`): `check_open(link)` → open / closed / unknown. `expire_closed` marks a job Expired only after two "closed" answers on different days. It checks everything weekly and the top N of the apply order daily. Answers feed jobs.csv's Link Check column. Applied jobs are never touched.
+- **How long postings stay open** (`posting_days.py`): `run()` hands it every company's read. A miss from a read counts only for whole-board systems (`WHOLE_BOARD`); newest-first reads aren't reliable enough (some boards aren't in date order). For the rest, links decide: `check_recent` asks the links of recent jobs the daily scan didn't see, and `expire_closed` passes on its answers. Two misses on different days = closed. It only informs the board (`review.open_json`, `open_table`); nothing expires or reorders because of it.
 - **Add Job** (`add_job.py`): paste a link, and it extracts, scores and saves one job.
 - **Rescore Jobs** (`rescore.py`): recomputes Fit/Priority after Settings change.
 
@@ -70,6 +71,7 @@ Gmail ──Check Email──> status updates, Activity Log, Needs Review       
 | `state.json` | common / check_email / linkcheck | Check Email seen IDs and last runs, link-check answers, misc |
 | `watch_state.json` | watcher | per-company last checked, seen postings, tries today |
 | `desc_cache.json` | watcher | fetched posting descriptions |
+| `posting_days.json` | posting_days | when each posting was first seen, last seen and gone |
 | `auto_scan.json`, `auto_scan.lock` | auto_scan | run history, catch-up progress; lock while scanning |
 | `decisions.csv`, `review_pending.json`, `autoclear.json` | review | board decisions, queue for the workbook, cleared-by-scan note |
 | `places.json` | geo | place lookup data (built by Setup) |

@@ -23,7 +23,7 @@ It's built for people who apply to a lot of jobs and are tired of copying titles
   - [Check Email](#check-email)
   - [Rescore Jobs](#rescore-jobs)
 - [The spreadsheet](#the-spreadsheet)
-- [The apply order](#the-apply-order), [Short-window postings](#short-window-postings), [Top picks](#top-picks) and [How Fit works](#how-fit-works)
+- [The apply order](#the-apply-order), [Short-window postings](#short-window-postings), [How long postings stay open](#how-long-postings-stay-open), [Top picks](#top-picks) and [How Fit works](#how-fit-works)
 - [Using a resume builder](#using-a-resume-builder)
 - [How the Priority score works](#how-the-priority-score-works)
 - [Adding a company](#adding-a-company)
@@ -315,7 +315,17 @@ Some companies close a posting a few days after it goes up, and say so in the po
 - When a scan (the daily scan or Catch up) finds one that passes your filters, you get a Mac notification naming it.
 - On My list, a short-window job without a resume comes first in the apply order, before top picks, soonest deadline on top. That's jobs.csv's Apply Rank too, so the Resume Builder tailors it first. Once it has a resume, or its deadline passes, it goes back to its usual place.
 - **Due soonest** (an order on New matches and My list) puts every job with an upcoming deadline first, soonest on top, then the rest in the usual order.
-- Most companies don't post a deadline. Those jobs work as before.
+- Most companies don't post a deadline. For those, see [How long postings stay open](#how-long-postings-stay-open).
+
+### How long postings stay open
+
+Most companies don't post a deadline, so the tracker also learns how long each company's postings usually last. Every scan notes which postings are up and which are gone, and My Job Board shows it:
+
+- Jobs show a line like **Usually open about 24 days** once there's enough data about the company (at least 10 postings watched and 3 closed).
+- An amber **Often closes fast** badge marks a job with no deadline, posted within the last **Watch: short window (days)**, at a company where at least 1 in 4 postings closed that quickly. Hover it for the numbers. It's only a hint: it doesn't change the order, Apply Rank or jobs.csv, and it never sends a notification. 0 turns it off.
+- **Settings > How long postings stay open** lists every company, fastest first. **Rough** means part of it comes from older weekly link checks, which can be a week or more off.
+- A posting counts as closed only when it's gone on two different days. Where a site gives its whole job list (Greenhouse, Lever and similar), the scan can tell. Big job boards are read only a few days back each day, so there the job's own link decides: once a day, the links of your recent jobs that the scan didn't see are checked (up to 300, about 3 minutes). Eightfold and Google job pages stay up after a job closes, so those companies take longer to learn.
+- The record is `app/posting_days.json`. It stays on your Mac, and it never expires or removes a job.
 
 ### Top picks
 

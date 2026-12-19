@@ -37,3 +37,4 @@ __pycache__/
 CLAUDE.local.md
 .venv/
 app/decision_texts.jsonl.gz
+app/posting_days.json

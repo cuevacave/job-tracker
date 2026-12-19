@@ -42,7 +42,7 @@ li { margin:.2em 0; }
 </ul>
 </li>
 <li><a href="#the-spreadsheet">The spreadsheet</a></li>
-<li><a href="#the-apply-order">The apply order</a>, <a href="#short-window-postings">Short-window postings</a>, <a href="#top-picks">Top picks</a> and <a href="#how-fit-works">How Fit works</a></li>
+<li><a href="#the-apply-order">The apply order</a>, <a href="#short-window-postings">Short-window postings</a>, <a href="#how-long-postings-stay-open">How long postings stay open</a>, <a href="#top-picks">Top picks</a> and <a href="#how-fit-works">How Fit works</a></li>
 <li><a href="#using-a-resume-builder">Using a resume builder</a></li>
 <li><a href="#how-the-priority-score-works">How the Priority score works</a></li>
 <li><a href="#adding-a-company">Adding a company</a></li>
@@ -447,7 +447,16 @@ li { margin:.2em 0; }
 <li>When a scan (the daily scan or Catch up) finds one that passes your filters, you get a Mac notification naming it.</li>
 <li>On My list, a short-window job without a resume comes first in the apply order, before top picks, soonest deadline on top. That's jobs.csv's Apply Rank too, so the Resume Builder tailors it first. Once it has a resume, or its deadline passes, it goes back to its usual place.</li>
 <li><strong>Due soonest</strong> (an order on New matches and My list) puts every job with an upcoming deadline first, soonest on top, then the rest in the usual order.</li>
-<li>Most companies don't post a deadline. Those jobs work as before.</li>
+<li>Most companies don't post a deadline. For those, see <a href="#how-long-postings-stay-open">How long postings stay open</a>.</li>
+</ul>
+<h3 id="how-long-postings-stay-open">How long postings stay open</h3>
+<p>Most companies don't post a deadline, so the tracker also learns how long each company's postings usually last. Every scan notes which postings are up and which are gone, and My Job Board shows it:</p>
+<ul>
+<li>Jobs show a line like <strong>Usually open about 24 days</strong> once there's enough data about the company (at least 10 postings watched and 3 closed).</li>
+<li>An amber <strong>Often closes fast</strong> badge marks a job with no deadline, posted within the last <strong>Watch: short window (days)</strong>, at a company where at least 1 in 4 postings closed that quickly. Hover it for the numbers. It's only a hint: it doesn't change the order, Apply Rank or jobs.csv, and it never sends a notification. 0 turns it off.</li>
+<li><strong>Settings &gt; How long postings stay open</strong> lists every company, fastest first. <strong>Rough</strong> means part of it comes from older weekly link checks, which can be a week or more off.</li>
+<li>A posting counts as closed only when it's gone on two different days. Where a site gives its whole job list (Greenhouse, Lever and similar), the scan can tell. Big job boards are read only a few days back each day, so there the job's own link decides: once a day, the links of your recent jobs that the scan didn't see are checked (up to 300, about 3 minutes). Eightfold and Google job pages stay up after a job closes, so those companies take longer to learn.</li>
+<li>The record is <code>app/posting_days.json</code>. It stays on your Mac, and it never expires or removes a job.</li>
 </ul>
 <h3 id="top-picks">Top picks</h3>
 <p>Make the jobs you most want to apply to <strong>top picks</strong> and they go first (after <a href="#short-window-postings">short-window</a> jobs): at the top of My list (the To Apply tab), and Apply Rank 1, 2, ... in jobs.csv (what a resume builder sorts by). There's no extra column: a top pick has a <strong>★</strong> at the start of its <strong>Notes</strong>, and its <strong>Fit</strong> shows <strong>10</strong> with the note "★ Top pick (fit set to 10)". Top picks are ordered among themselves by the usual rules.</p>

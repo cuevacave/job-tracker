@@ -79,6 +79,18 @@ def test_short_window_on_board(fresh_app):
     assert "ALL PASS" in run("short_window_ui.py", fresh_app)
 
 
+def test_posting_days(fresh_app):
+    """How long postings stay open: what counts as closed (and what's only out of view), the typical-days math, the
+    "Often closes fast" rules, the first fill from saved link checks, and the daily link check changing no job."""
+    assert "ALL PASS" in run("posting_days.py", fresh_app)
+
+
+@browser
+def test_posting_days_on_board(fresh_app):
+    """The "Usually open" line and "Often closes fast" badge on New matches and My list, and the Settings table."""
+    assert "ALL PASS" in run("posting_days_ui.py", fresh_app)
+
+
 def test_check_email_preview(fresh_app):
     """Check Email's preview saves nothing and lists what would change; a person's name doesn't match a company."""
     assert "ALL PASS" in run("email_preview.py", fresh_app)

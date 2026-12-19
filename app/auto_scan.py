@@ -474,6 +474,11 @@ def main():
             except Exception as e:
                 print(f"  (Skipped the open-posting check: {type(e).__name__})")
             tr.save()
+            try:  # once a day: how long do recent postings stay open? (informs the board, changes no job)
+                import posting_days
+                posting_days.check_recent()
+            except Exception as e:
+                print(f"  (Skipped checking how long postings stay open: {type(e).__name__})")
             left = watcher.unfinished_today(tr)
         found = [r for r in shown if not r.get("filtered")]
         best = [r for r in found if r.get("loc_tier") in (1, 2)]

@@ -8,7 +8,8 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 STATE_FILES = ("review_pending.json", "decisions.csv", "autoclear.json", "watch_state.json", "auto_scan.json",
-               "auto_scan.lock", "state.json", "desc_cache.json", "places.json", "decision_texts.jsonl.gz")
+               "auto_scan.lock", "state.json", "desc_cache.json", "places.json", "decision_texts.jsonl.gz",
+               "posting_days.json")
 
 
 @pytest.fixture

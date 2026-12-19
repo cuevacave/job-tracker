@@ -27,6 +27,7 @@ import requests
 from requests import ConnectionError as NetError, HTTPError, Timeout
 
 import geo
+import posting_days
 from common import APP_DIR, OLD_TRACKS, Tracker, num, split_list, today, to_date
 from scoring import _kw_rx, is_senior_title, keyword_score, kw_lists, role_of, senior_reason, title_has, title_hits, title_rx, track_of
 
@@ -1954,6 +1955,11 @@ def run(tr, interactive=True, priorities=None, area=None, deep=None, resume=Fals
         shown = {r.get("key") for r in nm if r.get("key")}
         st["seen"] = {k: v for k, v in st["seen"].items() if k in shown}
         st["v"] = 2
+    try:  # the record of how long postings stay open (the first time: filled from what's already saved)
+        import review
+        days_rec = posting_days.ensure_seeded(nm, review.read_decisions())
+    except Exception:  # noqa: BLE001
+        days_rec = posting_days.load()
     geo_cfg = tr.geo_cfg
     all_terms = [t.strip("\"“”'") for t in split_list(s.get("watch_terms"))]
     terms = all_terms[:SEARCH_TERMS_MAX]
@@ -2140,6 +2146,11 @@ def run(tr, interactive=True, priorities=None, area=None, deep=None, resume=Fals
                            "format changed)")
             print(f"  {name} ({sysname}): {w['result']}")
             return False
+        try:  # which postings are up, and which are gone (how long each company's stay open)
+            posting_days.saw(days_rec, company_key, name, posts,
+                             sysname in posting_days.WHOLE_BOARD and sysname not in notes, today())
+        except Exception as e2:  # noqa: BLE001 - never let this stop a scan
+            print(f"  (couldn't note how long {name}'s postings stay open: {type(e2).__name__})")
         for pj in posts:
             key = f"{company_key}|{pj['id']}"
             log = [name, pj["title"], pj["location"], pj.get("posted"), "", pj["link"]]
@@ -2299,6 +2310,10 @@ def run(tr, interactive=True, priorities=None, area=None, deep=None, resume=Fals
     elif gaps and not deep and not catchup:  # a scan after a long break: older postings weren't checked
         st["gap"] = {"date": today().isoformat(), "companies": len(gaps), "days": int(num(s.get("watch_days"), 14))}
     save_state(st)
+    try:
+        posting_days.save(days_rec)
+    except Exception as e:  # noqa: BLE001
+        print(f"  (couldn't save how long postings stay open: {type(e).__name__})")
     return found
 
 
@@ -2710,6 +2725,10 @@ def main():
         print("  Not a choice; scanning.")
     pr = ask_priorities(tr)
     scan(tr, ai, pr, ask_area(tr))
+    try:  # once a day, after everything is saved: how long do recent postings stay open?
+        posting_days.check_recent()
+    except Exception as e:  # noqa: BLE001
+        print(f"\n  (Skipped checking how long postings stay open: {type(e).__name__})")
 
 
 def ask_area(tr):
