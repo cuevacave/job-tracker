@@ -32,7 +32,7 @@ An item is done only when I've verified it works.
   - Personal data: gitignored, never committed.
   - Verify: the count of saved texts matches my decisions, and a job I skipped over 30 days ago still has its text.
 
-- [ ] 4. [RB] 30 resumes per chat. Edit the Resume Builder's CLAUDE.md in its own folder (it isn't in git yet, so back it up first):
+- [x] 4. [RB] 30 resumes per chat. Edit the Resume Builder's CLAUDE.md in its own folder (it isn't in git yet, so back it up first):
   - Each helper reports back one line (code, company, title, anything that went wrong) instead of its full report, and the chat's final reply is that list. The full report is already saved and shown on the Resume Builder page (3 weakest requirements, missing skills, Claude's questions).
   - Raise the cap from 10 to 30. If my usage limit stops a batch partway, I'll say "tailor the rest" in a new chat; everything is saved in the folder.
   - Make the same change in AGENTS.md and GEMINI.md where it applies.
@@ -49,6 +49,7 @@ An item is done only when I've verified it works.
   - I start it from a chat (for example "benchmark Sonnet medium") or a .command. Per job it records tokens used, time, whether the check passed first try, MUST FIX rounds and page units. Plan how to read token usage.
   - Quality: compare each new plan with the resume I approved (wording IDs, skills, posting requirements covered), plus a blind side-by-side page where I pick the better resume without knowing which run made it.
   - Save every run to a results file, so a model, an effort level or a code change can be compared with the baseline.
+  - Rough starting point: my weekly usage went from 11% to 16% around the item 4 batch (Dec 18, asked for 30).
   - Verify: I run it on today's setup and one other model, and read the comparison.
 
 Restructure, with no behavior change. Lay the code out so a second app (the Resume Builder) can sit beside the tracker later as an optional part (item 18): tracker code, shared code (settings, storage, web server) and the board each in a clear place. Propose the layout in item 7's plan.
