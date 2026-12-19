@@ -1,0 +1,35 @@
+# Changelog
+
+What changed, why, and what it measurably did. Newest first, one entry per roadmap item.
+Each entry gives the problem, the decision and its reason, the result, and the commits.
+Changes before Dec 15, 2026 are in the git history.
+
+## Dec 18, 2026: 30 tailored resumes per chat, up from 10 (item 4)
+- **Problem:** every helper agent sent its full report back to the main chat, which filled up after about 10 resumes.
+- **Decision:** helpers send one line each, since the full report is already saved and shown on the review page. Only instructions changed, no code. A batch that stops partway can be resumed in a new chat.
+- **Result:** one chat tailored 28 resumes, for about 5 points of a weekly usage limit. Measuring the input showed that 80% of each job's 18k-token packet is one list, so that's the next thing to trim.
+- **Commits:** `ec95d50` (roadmap only; the Resume Builder isn't in this repo yet)
+
+## Dec 18, 2026: Posting text kept for every decision (item 3)
+- **Problem:** descriptions were deleted after 30 days, so a future job ranker would have had nothing to learn from.
+- **Decision:** one append-only compressed file instead of a bigger cache, so each click only adds a line. A job can be stored twice, which is fine for training.
+- **Result:** recovered the text of 854 of 888 past decisions, in 1.4 MB. The other 34 were never read in the first place.
+- **Commits:** `0312902`
+
+## Dec 18, 2026: Fair Fit scores for program, project and product roles (item 2)
+- **Problem:** Fit treated "Manager" as senior, which roughly halved entry-level program manager scores. Its keywords were all mechanical skills, so these roles scored 0-3.
+- **Decision:** use the scan's existing rule for senior words, and give project roles their own keyword list. Adding them to the target titles would only have set a minimum score and hidden the problem.
+- **Result:** average Fit for the project and product jobs I added rose from 1.3 to 4.1. Overall agreement with my add/skip decisions barely moved (67.2% to 67.6%), which is why a ranker that learns from those decisions is on the roadmap.
+- **Commits:** `6e24006`
+
+## Dec 17, 2026: Jobs that close within days are caught (item 1)
+- **Problem:** some companies close a posting 2-4 days after it goes up, and deadlines were only read for jobs already on the list.
+- **Decision:** read the deadline during every scan. Jobs open 7 days or fewer get a badge, a Mac notification and first place in the apply order, ahead of top picks, because they can't wait.
+- **Result:** found and fixed a date bug that read "2 Jan 2027" as Jan 20. Only 37 of about 1,700 saved postings state a deadline, so an audit of missed wordings is on the roadmap.
+- **Commits:** `29c692a`, `8b77a94`, `68e5b1f`
+
+## Dec 15, 2026: Email checking gets a safe preview (item 0)
+- **Problem:** Check Email could match a company on one word of a sender's name ("Sam Smith" matched Smith+Nephew). These fixes and two diagnostic tools existed only on one Mac, outside git.
+- **Decision:** the first run is a preview that saves nothing. A match needs the whole company name or the company's email domain.
+- **Result:** tests confirm that a preview changes no data and that the old code had the name bug. Both diagnostic tools are now in git with start-up tests. Not yet tried on a real inbox.
+- **Commits:** `c7d7da3`, `93d0679`

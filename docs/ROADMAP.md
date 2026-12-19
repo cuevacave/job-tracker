@@ -1,6 +1,6 @@
 # Roadmap
 
-One item per session, top to bottom. [T] = Job Tracker, [RB] = Resume Builder.
+Top to bottom, one item or a small batch per session. [T] = Job Tracker, [RB] = Resume Builder.
 An item is done only when I've verified it works.
 
 - [x] 0. [T] Bring in the Dec 14 Check Email edits that were made directly in my installed folder and aren't in git:

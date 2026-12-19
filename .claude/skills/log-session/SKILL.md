@@ -1,20 +1,16 @@
 ---
 name: log-session
-description: Add this session's entry to the user's Project Log (a claude.ai page; the link is in CLAUDE.local.md). Use at the end of a roadmap item, or when the user types /log-session.
+description: Write or fix a docs/CHANGELOG.md entry for a finished change. Use when building a roadmap item, or when the user types /log-session.
 ---
 
-# Add a Project Log entry
+# Write a changelog entry
 
-The Project Log link is in CLAUDE.local.md. Open it with the claude-artifacts tools (read_artifact, then edit_version). If it turns out to be a Claude Docs document instead, use that connector's read and update tools.
+The changelog is docs/CHANGELOG.md, newest first. It's my record for resume bullets and interviews, and the repo is public.
 
-- Read the last few entries and match their style: a dated heading, then short plain-English bullets.
-- Cover:
-  - what changed for me
-  - anything I need to do
-  - decisions we made (even ones that didn't become code)
-  - what's next
-- Only add entries. Never edit or delete older ones. Insert the new entry where the existing entries say new ones go (top or bottom, matching the log).
-- Never put personal data in it beyond what the log already holds (no email addresses, passwords or workbook contents).
-- If you can't open the doc, tell me. Don't start a log anywhere else.
+- One entry per roadmap item, in the same commit as the work. Match the entries already there: a dated heading, then Problem, Decision (and why), Result, Commits. About four lines.
+- Result: use numbers we actually measured, with before and after where we have them. Say so if something barely moved, wasn't measured or hasn't been tried for real. Never estimate a number to make it sound better.
+- A commit can't contain its own hash, so fill in Commits when the item is ticked.
+- If something I report while checking changes the result, update the entry in that fix's commit. Leave older entries alone.
+- No personal data: no emails, workbook contents, or companies I applied to.
 
-Show me the entry text in your reply after adding it.
+The old Project Log (link in CLAUDE.local.md) is history. Don't add to it.

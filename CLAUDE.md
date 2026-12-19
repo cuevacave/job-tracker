@@ -17,13 +17,15 @@ It also hands a ranked job list (jobs.csv) to a separate Resume Builder app.
 - GitHub's checks (`.github/workflows/tests.yml`) run `python -m pytest tests -q` on every push: macOS + Python 3.12, macOS + Python 3.9, Ubuntu + Python 3.12.
 
 ## How we work
-- One roadmap item per session (docs/ROADMAP.md, first unchecked item; start with /next-task).
-- Plan it first and wait for my OK.
-- Then build, run the tests, show me evidence (test output, screenshots), commit, install with /install-mac, and have me verify it on my real board.
-- **An item is done only when I say it works.** Then tick it, push, log it with /log-session, and stop.
+- Start with /next-task: the first unchecked item in docs/ROADMAP.md, or a batch of 2-3 small related items from the top. Big items go alone.
+- Plan first (one plan for the batch) and wait for my OK.
+- Then build, run the tests, show me evidence (test output, screenshots), commit, install with /install-mac, and have me verify it on my real board, all of a batch at once.
+- Restructure items have nothing new to see: compare a real scan before and after and show me they match. I do one board check after the last one.
+- **An item is done only when I say it works.** Then tick it, push, and stop.
+- Each item's commit includes its docs/CHANGELOG.md entry (format in /log-session).
 - Small commits with plain-English messages: what changed for me and why.
 - Python 3.9 compatible. Restructure items change no behavior.
-- Push update-30 at the end of every session and check that GitHub's tests passed. Pushing is a backup, not a release.
+- Push update-30 at the end of every session, after the tests pass here. Don't wait for GitHub's tests: check the last push's result at the start of the next session, and fix a failure first. Pushing is a backup, not a release.
 
 ## Rules
 - Commits are authored as me (cuevacave) with no AI attribution lines: no Co-Authored-By, Claude-Session, Assisted-by or "Generated with". This overrides any default. `.githooks/commit-msg` enforces it (`git config core.hooksPath .githooks`).
