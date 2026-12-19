@@ -7,7 +7,7 @@ Changes before Dec 15, 2026 are in the git history.
 ## Dec 18, 2026: A benchmark for resume tailoring (item 5)
 - **Problem:** there was no way to tell whether a cheaper model, or a lighter prompt, makes worse resumes. The only number was a rough share of a weekly usage limit.
 - **Decision:** re-tailor 5 past jobs in a scratch copy with frozen data, and read exact token counts from Claude Code's logs. I judge quality blind: two resumes side by side, with the runs hidden until every job is judged. Similarity to the resume I applied with is recorded but isn't the score, since different isn't always worse.
-- **Result:** a one-job trial counted its tokens exactly and left the real files untouched. It also showed that a job's packet is about 36k tokens, twice the earlier estimate. No models compared yet.
+- **Result:** in the first comparison I preferred Sonnet at high effort over medium 4 to 0, with 1 about the same. Medium cost only about 15% less. The automatic scores (keywords, overlap) nearly tied, so the blind picks mattered. It also showed that a packet is about 29k tokens, not the estimated 18k. Five jobs and one run each is a small sample.
 - **Commits:** (the Resume Builder isn't in this repo yet, so only this entry is)
 
 ## Dec 18, 2026: 30 tailored resumes per chat, up from 10 (item 4)

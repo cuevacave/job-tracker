@@ -46,39 +46,43 @@ An item is done only when I've verified it works.
   - Rough starting point: my weekly usage went from 11% to 16% over the item 4 batch of 28 resumes (Dec 18), about 0.18 points each.
   - Verify: I run it on today's setup and one other model, and read the comparison.
 
-- [ ] 6. [T] Record when each posting leaves its company's feed (the last time each scan saw it). Show each company's typical days open, and use it to flag likely short windows at companies that don't post deadlines.
+- [ ] 6. [RB] Fewer tokens per resume. Moved up on Dec 18, after item 5's first benchmark. A resume takes in about 58k new tokens: about 29k is the packet, and about 26k is the helper's startup (instructions and tool descriptions).
+  - Give the Resume Builder folder a private git history first, on my Mac only and never uploaded, since it isn't in this repo until item 14.
+  - Lighter packets: about 80% of a packet is the approved-wordings list (171 wordings, many near-copies), and the facts notes alone are about a quarter. Send only what this job can use (for example wordings for its role type, shorter facts), without hiding a wording the job needs.
+  - Slimmer helper startup: give the helper only the tools it needs. Find out whether this also works in my usual tailoring chats.
+  - Stay on Sonnet high, which beat medium 4 to 0 in my blind picks, with 1 about the same.
+  - Measure with item 5: tokens per resume drop and quality doesn't.
+  - Verify: I judge Sonnet high before and after blind on the Compare Resumes page, and review a few new resumes.
 
-- [ ] 7. [T] Check Email, once I've set up Gmail and tried the preview:
+- [ ] 7. [T] Record when each posting leaves its company's feed (the last time each scan saw it). Show each company's typical days open, and use it to flag likely short windows at companies that don't post deadlines.
+
+- [ ] 8. [T] Check Email, once I've set up Gmail and tried the preview:
   - Dated round labels (recruiter screen, interview, final, offer), matching by requisition ID, and several applications at one company.
   - Compare results with and without Ollama. Keep Ollama until then.
-- [ ] 8. [T] Outcome capture (most of my applications still say "Applied"; Check Email fills this in), then an Insights page:
+- [ ] 9. [T] Outcome capture (most of my applications still say "Applied"; Check Email fills this in), then an Insights page:
   - Response rate and time to response by role type, company group, tier, and days from posted to applied. resume_log.csv already records group, fit, tier and years asked when I applied.
   - Show the count with every rate. Below about 20 responses in a group, say it's too few to judge.
   - Which resume versions got interviews. Comparing single bullets waits until there are hundreds of responses, since company, role and timing matter far more than one bullet.
   - Outcomes become labels for the ranker (item 16).
 
-Restructure, with no behavior change. Lay the code out so a second app (the Resume Builder) can sit beside the tracker later as an optional part (item 13): tracker code, shared code (settings, storage, web server) and the board each in a clear place. Propose the layout in item 9's plan.
+Restructure, with no behavior change. Lay the code out so a second app (the Resume Builder) can sit beside the tracker later as an optional part (item 14): tracker code, shared code (settings, storage, web server) and the board each in a clear place. Propose the layout in item 10's plan.
 For each restructure item, verify that a real scan finds the same results as before, and that the board, Site Check and Coverage Check still work.
 
-- [ ] 9. [T] Split watcher.py (about 2,700 lines; run() alone is about 360):
+- [ ] 10. [T] Split watcher.py (about 2,700 lines; run() alone is about 360):
   - One module per job-site system (Workday, Greenhouse, Apple, Google and so on), a filters module, and run() broken into named scan steps.
   - Keep the entry points working (auto_scan.py, review.py, site_check.py, coverage_check.py, the .command files).
   - Where the tests don't cover a site's parsing, first add a test using a saved sample response (GitHub's checks can't reach live job sites).
   - After installing, run a real scan to confirm the results match.
-- [ ] 10. [T] Split common.py into settings, the workbook/tracker model, and small utilities.
-- [ ] 11. [T] One storage module for the state files (auto_scan.json, state.json, watch_state.json, autoclear.json, review_pending.json, decisions.csv, desc_cache.json, the title logs and so on): one place to load and save them, with atomic writes.
-- [ ] 12. [T] Remove old migration code (LEGACY_LABELS, OLD_DEFAULTS, OLD_TRACKS and the like), after confirming my installed workbook and state files don't need it.
+- [ ] 11. [T] Split common.py into settings, the workbook/tracker model, and small utilities.
+- [ ] 12. [T] One storage module for the state files (auto_scan.json, state.json, watch_state.json, autoclear.json, review_pending.json, decisions.csv, desc_cache.json, the title logs and so on): one place to load and save them, with atomic writes.
+- [ ] 13. [T] Remove old migration code (LEGACY_LABELS, OLD_DEFAULTS, OLD_TRACKS and the like), after confirming my installed workbook and state files don't need it.
 
-- [ ] 13. [T+RB] Bring the Resume Builder into this repo as its own part of the app:
+- [ ] 14. [T+RB] Bring the Resume Builder into this repo as its own part of the app:
   - Optional: someone who downloads the Job Tracker from GitHub can use it with or without the Resume Builder. Without it, nothing about the Resume Builder shows or is needed (no Resumes tab, no extra setup or libraries); turning it on later is one simple step. One repo and shared code, so nothing is written twice.
   - Code only. My bullet bank, resumes, packets, plans and logs stay out.
   - One board with tabs: New matches → My list → Resumes → Applied.
   - Its tailoring instructions become a /tailor skill.
   - Plan this one in detail with me first.
-- [ ] 14. [RB] Lighter packets, fewer tokens per resume. A packet is about 18k tokens and 80% of it is the approved-wordings list (176 wordings, many near-copies, about 19 KB of facts notes). Send only what this job can use (for example wordings for its role type, shorter facts), without hiding a wording the job needs.
-  - Needs item 13 first, so the change has git history and tests.
-  - Measure with item 5: tokens per resume drop and quality doesn't.
-  - Verify: I read item 5's before/after comparison and review a few new resumes.
 
 - [ ] 15. [T] Personal job ranker, first version: learns from my own decisions, and is measured before it's shown.
   - Embed each posting (title plus the duties and qualifications text) with a small local embedding model through Ollama (for example nomic-embed-text), and store the vectors.
@@ -90,7 +94,7 @@ For each restructure item, verify that a real scan finds the same results as bef
   - Refit after each scan (seconds at this size), counting recent decisions more, since what I want is shifting.
   - Keep a new version only if it beats the current one on my latest decisions. Log each version and its score.
   - It never hides jobs: New matches still opens on Newest found, so I keep seeing jobs it scores low and it can learn when it's wrong.
-  - After item 8, outcomes (screen, interview, offer) count as stronger signals than Add.
+  - After item 9, outcomes (screen, interview, offer) count as stronger signals than Add.
   - Verify: after a week of decisions, the log shows refits and whether each beat the version before.
 
 - [ ] 17. [T] Measure the link check against my own calls. Every expired or broken-link decision I record in the Resume Builder (job_decisions.csv) is a known answer. Report where the checker is wrong and fix what we can (for example, "still in the company's feed" for Workday companies). It stays a first guess: I still check links before tailoring.
