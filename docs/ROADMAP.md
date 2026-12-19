@@ -38,7 +38,7 @@ An item is done only when I've verified it works.
   - Make the same change in AGENTS.md and GEMINI.md where it applies.
   - Verify: I run a batch of 30 in the Resume Builder and review the resumes on its page.
 
-- [ ] 5. [RB] A quality-and-token check for tailoring, so I can find the cheapest model that doesn't cut quality, and measure each code change.
+- [x] 5. [RB] A quality-and-token check for tailoring, so I can find the cheapest model that doesn't cut quality, and measure each code change.
   - A fixed test set of about 5 past jobs across role types whose resumes I approved (their packets are saved). Runs in a scratch copy of the Resume Builder folder, so my real resumes, logs and bank are never touched.
   - I start it from a chat (for example "benchmark Sonnet medium") or a .command. Per job it records tokens used, time, whether the check passed first try, MUST FIX rounds and page units. Plan how to read token usage.
   - Quality: compare each new plan with the resume I approved (wording IDs, skills, posting requirements covered), plus a blind side-by-side page where I pick the better resume without knowing which run made it.
