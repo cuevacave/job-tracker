@@ -4,6 +4,12 @@ What changed, why, and what it measurably did. Newest first, one entry per roadm
 Each entry gives the problem, the decision and its reason, the result, and the commits.
 Changes before Dec 15, 2026 are in the git history.
 
+## Dec 18, 2026: A benchmark for resume tailoring (item 5)
+- **Problem:** there was no way to tell whether a cheaper model, or a lighter prompt, makes worse resumes. The only number was a rough share of a weekly usage limit.
+- **Decision:** re-tailor 5 past jobs in a scratch copy with frozen data, and read exact token counts from Claude Code's logs. I judge quality blind: two resumes side by side, with the runs hidden until every job is judged. Similarity to the resume I applied with is recorded but isn't the score, since different isn't always worse.
+- **Result:** a one-job trial counted its tokens exactly and left the real files untouched. It also showed that a job's packet is about 36k tokens, twice the earlier estimate. No models compared yet.
+- **Commits:** (the Resume Builder isn't in this repo yet, so only this entry is)
+
 ## Dec 18, 2026: 30 tailored resumes per chat, up from 10 (item 4)
 - **Problem:** every helper agent sent its full report back to the main chat, which filled up after about 10 resumes.
 - **Decision:** helpers send one line each, since the full report is already saved and shown on the review page. Only instructions changed, no code. A batch that stops partway can be resumed in a new chat.
