@@ -54,7 +54,7 @@ An item is done only when I've verified it works.
   - Measure with item 5: tokens per resume drop and quality doesn't.
   - Verify: I judge Sonnet high before and after blind on the Compare Resumes page, and review a few new resumes.
 
-- [ ] 7. [T] Record when each posting leaves its company's feed (the last time each scan saw it). Show each company's typical days open, and use it to flag likely short windows at companies that don't post deadlines.
+- [x] 7. [T] Record when each posting leaves its company's feed (the last time each scan saw it). Show each company's typical days open, and use it to flag likely short windows at companies that don't post deadlines.
 
 - [ ] 8. [T] Check Email, once I've set up Gmail and tried the preview:
   - Dated round labels (recruiter screen, interview, final, offer), matching by requisition ID, and several applications at one company.

@@ -14,7 +14,7 @@ Changes before Dec 15, 2026 are in the git history.
 - **Problem:** most companies don't post a deadline, so a job that closes within days looks like any other.
 - **Decision:** record when each posting disappears, and show each company's typical days open plus an "Often closes fast" badge. Postings still open count too, since averaging only the closed ones makes every company look fast. The badge only informs; it doesn't change the order.
 - **Result:** testing against real sites changed the design. Of 39 jobs missing from 14 days of Workday lists, 25 were still open, so only sites that give their whole list can close a job by themselves; elsewhere the job's own link decides. A scan of 8 companies found the same jobs before and after. The daily link check took about 3 minutes for 295 links. Only a few companies have enough data on day one, and the badge hasn't been tested on real closings yet.
-- **Commits:** (filled in when the item is ticked)
+- **Commits:** `ca58776`
 
 ## Dec 18, 2026: A benchmark for resume tailoring (item 5)
 - **Problem:** there was no way to tell whether a cheaper model, or a lighter prompt, makes worse resumes. The only number was a rough share of a weekly usage limit.
