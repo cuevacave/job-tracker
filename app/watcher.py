@@ -42,7 +42,8 @@ class _Ctx(threading.local):
     thread (several at once), so this is kept per thread."""
     def __init__(self):
         self.window_days, self.walk_only, self.debug_tag, self.deadline, self.sess = 14, False, None, None, None
-        self.d = {"note": {}, "board": {}, "walk": {}}
+        self.full_read = False  # Workday: read the whole board, not just back to the window (see fetch_workday)
+        self.d = {"note": {}, "board": {}, "walk": {}, "order": {}}
 
 
 CTX = _Ctx()
@@ -73,7 +74,8 @@ class _ThreadDict(MutableMapping):
 
 
 WORKDAY_PAGES = 3      # x 20 results per search term
-WORKDAY_WALK_PAGES = 60  # x 20: the whole board read newest-first, back to your scan window (1,200 postings at most)
+WORKDAY_WALK_PAGES = 100  # x 20: the whole board read newest-first, back to your scan window (2,000 postings at most)
+ORDER_CHECK_DAYS = 30  # Workday: each board is read to the end this often, to see whether it's in date order
 SEARCH_TERMS_MAX = 60  # search terms used on systems that support search (all of yours, in practice)
 
 
@@ -334,7 +336,12 @@ def wd_post(p, url, body):
 
 def fetch_workday(p, terms):
     """Two passes, merged: (1) the whole board newest-first, back to your scan window, so every recent job is seen
-    whatever its title; (2) your keyword searches (all of them), which catch jobs a board lists out of date order."""
+    whatever its title; (2) your keyword searches (all of them), which catch jobs a board lists out of date order.
+    Some boards are two or more newest-first lists back to back (KLA, Blue Origin and BD in Dec 2026): the first
+    list runs down to "Posted 30+ Days Ago", then the next starts again at "Posted Today". Stopping at the first
+    old pages missed most of their new jobs. So each board is read to the end once a month (CTX.full_read), and a
+    board that starts over (newer postings after a page of "30+ days" ones) is read to the end on every scan until a
+    monthly check finds it in date order again. ORDER["Workday"] = "sorted" / "unsorted" reports what was seen."""
     base = f"https://{p['host']}/wday/cxs/{p['tenant']}/{p['site']}"
     out, failed = {}, 0
 
@@ -348,8 +355,8 @@ def fetch_workday(p, terms):
             out[path] = _p(path, j.get("title"), j.get("locationsText"), link,
                            workday_posted(j.get("postedOn")), {"_wd_detail": f"{base}{path}"})
 
-    # 1) the board, newest first, until two pages in a row are entirely older than the window
-    old_pages, complete = 0, False
+    # 1) the board, newest first, until two pages in a row are entirely older than the window (or to the end)
+    old_pages, complete, seen_tail, restart, past_window = 0, False, False, False, False
     try:
         for page in range(WORKDAY_WALK_PAGES):
             data = wd_post(p, f"{base}/jobs", {"appliedFacets": {}, "limit": 20, "offset": page * 20, "searchText": ""})
@@ -359,13 +366,28 @@ def fetch_workday(p, terms):
             keep(posts)
             dates = [workday_posted(j.get("postedOn")) for j in posts]
             old = bool(dates) and all(d is not None and (today() - d).days > CTX.window_days for d in dates)
+            ages = [(today() - d).days for d in dates if d is not None]
+            if seen_tail and any(a < 30 for a in ages):
+                restart = True  # newer postings after a whole page of "30+ days" ones: not one newest-first list
+                ORDER["Workday"] = "unsorted"
+            seen_tail = seen_tail or (len(ages) == len(dates) > 0 and min(ages) >= 30)
             old_pages = old_pages + 1 if old else 0
-            if len(posts) < 20 or old_pages >= 2:
+            past_window = past_window or old_pages >= 2
+            if len(posts) < 20:
+                complete = True
+                if CTX.full_read and not restart:
+                    ORDER["Workday"] = "sorted"
+                break
+            if old_pages >= 2 and not CTX.full_read and not restart:
                 complete = True
                 break
             if over_time("Workday"):
                 return list(out.values())
             time.sleep(0.2)
+        else:  # the page limit (2,000 postings) before the end: Abbott and Hitachi Rail are bigger
+            if CTX.full_read and not restart:
+                ORDER["Workday"] = "sorted"  # one newest-first list as far as it was read: a normal read from now on
+                complete = past_window
     except NotJobData:
         if not out:
             raise  # nothing read at all: report it
@@ -775,6 +797,7 @@ def over_time(sysname) -> bool:
 WALK_INFO = _ThreadDict("walk")    # system -> pages of the no-keyword newest-first list read (Apple, Google)
 # CTX.walk_only: True = skip the keyword searches when the newest-first read reached the end of the window
 BOARD_SIZE = _ThreadDict("board")  # system -> total postings on the company's board, when the site says
+ORDER = _ThreadDict("order")       # system -> "sorted" / "unsorted": was the board one newest-first list (Workday)
 
 
 def site_get(url, params):
@@ -797,10 +820,12 @@ def site_get(url, params):
     raise last or Timeout()
 
 
-def _search_site(sysname, url, qkey, base_params, parser, terms):
+def _search_site(sysname, url, qkey, base_params, parser, terms, short=15):
     """First read the whole list newest-first (no keyword) back to your scan window, so every recent job is seen;
     then search each keyword the same way (catches anything the no-keyword list leaves out).
-    A keyword that times out is skipped; if two in a row fail, stop and keep what was read."""
+    A keyword that times out is skipped; if two in a row fail, stop and keep what was read.
+    short: a page with fewer jobs than this is the last one. 0 = never judge by size (Apple: every page has 20 rows,
+    but a job listed for several teams is one job, so a full page often reads as 8-18 jobs; Dec 2026)."""
     out, failed, streak, complete = {}, [], 0, False
     WALK_INFO[sysname] = 0
     try:
@@ -811,7 +836,7 @@ def _search_site(sysname, url, qkey, base_params, parser, terms):
             new = [j for j in posts if j["id"] not in out]
             out.update({j["id"]: j for j in new})
             dated = [j["posted"] for j in posts if j.get("posted")]
-            if len(posts) < 15 or not new or (dated and all((today() - d).days > CTX.window_days for d in dated)):
+            if len(posts) < short or not new or (dated and all((today() - d).days > CTX.window_days for d in dated)):
                 complete = True
                 break
             time.sleep(0.6)
@@ -829,7 +854,7 @@ def _search_site(sysname, url, qkey, base_params, parser, terms):
                 new = [j for j in posts if j["id"] not in out]
                 out.update({j["id"]: j for j in new})
                 dated = [j["posted"] for j in posts if j.get("posted")]
-                if len(posts) < 15 or not new or (dated and (today() - min(dated)).days > CTX.window_days):
+                if len(posts) < short or not new or (dated and (today() - min(dated)).days > CTX.window_days):
                     break
                 time.sleep(0.6)
             streak = 0
@@ -959,7 +984,7 @@ def parse_apple(html):
 def fetch_apple(p, terms):
     BOARD_SIZE["Apple"] = 10**5
     return _search_site("Apple", "https://jobs.apple.com/en-us/search", "search",
-                        {"sort": "newest", "location": "united-states-USA"}, parse_apple, terms)
+                        {"sort": "newest", "location": "united-states-USA"}, parse_apple, terms, short=0)
 
 
 _GLOC = re.compile(r"^[A-Z][\w .'-]+, (?:[A-Z]{2}, )?(?:USA|[A-Z][a-z]+(?: [A-Z][a-z]+)*)$")
@@ -2057,6 +2082,9 @@ def run(tr, interactive=True, priorities=None, area=None, deep=None, resume=Fals
         kw_due = sysname not in ("Workday", "Apple", "Google") or not isinstance(kw_last, dt.date) or \
             (today() - kw_last).days >= KEYWORD_PASS_DAYS
         walk_only = not kw_due and not deep and not catchup
+        order_last = _iso(co_prev.get("order_checked") or "")
+        full_read = sysname == "Workday" and (bool(co_prev.get("unsorted")) or not isinstance(order_last, dt.date)
+                                              or (today() - order_last).days >= ORDER_CHECK_DAYS)
         if kw_due and window is not None and sysname in ("Workday", "Apple", "Google"):
             window = max(window, int(num(s.get("watch_days"), 14)))  # the weekly keyword pass looks back the full window
         if gap_note.startswith(" (gap:"):
@@ -2069,15 +2097,16 @@ def run(tr, interactive=True, priorities=None, area=None, deep=None, resume=Fals
         search = [t.strip("\"“”'") for t in extra] if (only and extra) else \
             (all_terms if sysname == "Workday" else terms) + [t.strip("\"“”'") for t in extra]
         return {"w": w, "name": name, "sysname": sysname, "params": params, "window": window, "gap_note": gap_note,
-                "company_key": company_key, "walk_only": walk_only, "extra": extra, "only": only, "search": search,
+                "company_key": company_key, "walk_only": walk_only, "full_read": full_read, "extra": extra, "only": only,
+                "search": search,
                 "debug_tag": f"{sysname.lower()}-{re.sub(r'[^a-z0-9]+', '-', str(name).lower()).strip('-')}"}
 
     def read(spec):
         """In a worker thread: read one company's postings (the slow part: the job site)."""
         with _sys_slot(spec["sysname"]):
             CTX.window_days = spec["window"] if spec["window"] is not None else 3650
-            CTX.walk_only, CTX.debug_tag = spec["walk_only"], spec["debug_tag"]
-            CTX.d = {"note": {}, "board": {}, "walk": {}}  # a partial read belongs to this company only
+            CTX.walk_only, CTX.debug_tag, CTX.full_read = spec["walk_only"], spec["debug_tag"], spec["full_read"]
+            CTX.d = {"note": {}, "board": {}, "walk": {}, "order": {}}  # a partial read belongs to this company only
             t0 = time.time()
             CTX.deadline = None if deep else t0 + COMPANY_MINUTES * 60 * (3 if catchup else 1)
             try:
@@ -2087,7 +2116,7 @@ def run(tr, interactive=True, priorities=None, area=None, deep=None, resume=Fals
             finally:
                 CTX.deadline = None
             return {"posts": posts, "err": err, "note": dict(CTX.d["note"]), "board": dict(CTX.d["board"]),
-                    "t0": t0, "secs": time.time() - t0}
+                    "order": dict(CTX.d["order"]), "t0": t0, "secs": time.time() - t0}
 
     def finish(spec, res, retry_ok):
         """Back in the main thread: what the read found -> possible matches. Returns True to try it again later."""
@@ -2138,6 +2167,9 @@ def run(tr, interactive=True, priorities=None, area=None, deep=None, resume=Fals
         co = st["co"].setdefault(company_key, {"first": today().isoformat(), "last_match": None})
         if not spec["walk_only"] and sysname in ("Workday", "Apple", "Google") and notes.get(sysname) != OVERTIME_NOTE:
             co["kw_pass"] = today().isoformat()  # (cut short by the time limit: the weekly searches run again next scan)
+        order = (res.get("order") or {}).get(sysname)
+        if order:  # Workday: is this board one newest-first list? (unsorted ones are read to the end every scan)
+            co["order_checked"], co["unsorted"] = today().isoformat(), order == "unsorted"
         new = 0
         if not posts and sysname in HTML_SYSTEMS:
             dbg = DEBUG_DIR / f"{debug_tag}.html"

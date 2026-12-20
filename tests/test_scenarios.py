@@ -116,3 +116,9 @@ def test_kept_texts(fresh_app):
 def test_kept_texts_on_board(fresh_app):
     """The Skipped tab's "Posting text kept for X of Y" line, and a card whose cache entry is gone."""
     assert "ALL PASS" in run("kept_texts.py", fresh_app, "ui")
+
+
+def test_unsorted_reads(fresh_app):
+    """Newest-first reads that stopped too early: a Workday board made of two date-ordered lists, a read cut short,
+    and Apple pages that read as fewer than 15 jobs."""
+    assert "ALL PASS" in run("unsorted_reads.py", fresh_app)
