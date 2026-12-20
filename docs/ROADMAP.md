@@ -50,7 +50,7 @@ An item is done only when I've verified it works.
   - Give the Resume Builder folder a private git history first, on my Mac only and never uploaded, since it isn't in this repo until item 14.
   - Lighter packets: about 80% of a packet is the approved-wordings list (171 wordings, many near-copies), and the facts notes alone are about a quarter. Send only what this job can use (for example wordings for its role type, shorter facts), without hiding a wording the job needs.
   - Slimmer helper startup: give the helper only the tools it needs. Find out whether this also works in my usual tailoring chats.
-  - Stay on Sonnet high, which beat medium 4 to 0 in my blind picks, with 1 about the same.
+  - Stay on Sonnet high, which beat medium 4 to 0 in my blind picks, with 1 about the same. Changed on Dec 20: Opus high, since Sonnet tailored much less than my applied resumes and Opus beat them 3 to 2.
   - Measure with item 5: tokens per resume drop and quality doesn't.
   - Verify: I judge Sonnet high before and after blind on the Compare Resumes page, and review a few new resumes.
 

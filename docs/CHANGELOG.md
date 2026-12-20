@@ -4,6 +4,12 @@ What changed, why, and what it measurably did. Newest first, one entry per roadm
 Each entry gives the problem, the decision and its reason, the result, and the commits.
 Changes before Dec 15, 2026 are in the git history.
 
+## Dec 20, 2026: Fewer tokens per resume, and back to Opus (item 6)
+- **Problem:** a resume took in about 65k new tokens, mostly the job's packet and the helper's startup. Separately, resumes made with Sonnet were tailored much less than earlier ones made with Opus.
+- **Decision:** packets show short facts, leave out wordings the rules say to avoid, and show only the best wordings of the AI projects unless the posting mentions AI; one command shows the rest. A slim helper starts with only the tools it needs, which works in the Code tab but isn't offered in Cowork, so tailoring moves to the Code tab. Tailoring goes back to Opus at high effort. A skills or coursework line that would wrap now stops the build, so a resume can't come out longer than one page.
+- **Result:** on the benchmark's 5 jobs, new tokens per resume fell from about 65k to 38k, and 5 resumes used 2% of a weekly limit. The packet text fell by about a fifth. Replaying 219 past plans, every wording they used is still in the new packets or one command away. Opus changed 39 of every 100 bullets from the starting plan, close to the 41 of the resumes I applied with; Sonnet changed 15. In blind picks Opus beat the resumes I applied with 3 to 2, while Sonnet lost all 5. The model and the packets changed together, so the saving can't be split between them. Five jobs is a small sample.
+- **Commits:** (filled in when the item is ticked; the Resume Builder's code is in its own private history until item 14)
+
 ## Dec 18, 2026: How long each company's postings stay open (item 7)
 - **Problem:** most companies don't post a deadline, so a job that closes within days looks like any other.
 - **Decision:** record when each posting disappears, and show each company's typical days open plus an "Often closes fast" badge. Postings still open count too, since averaging only the closed ones makes every company look fast. The badge only informs; it doesn't change the order.
