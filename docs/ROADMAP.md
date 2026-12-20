@@ -46,14 +46,6 @@ An item is done only when I've verified it works.
   - Rough starting point: my weekly usage went from 11% to 16% over the item 4 batch of 28 resumes (Dec 18), about 0.18 points each.
   - Verify: I run it on today's setup and one other model, and read the comparison.
 
-- [ ] 6. [RB] Fewer tokens per resume. Moved up on Dec 18, after item 5's first benchmark. A resume takes in about 58k new tokens: about 29k is the packet, and about 26k is the helper's startup (instructions and tool descriptions).
-  - Give the Resume Builder folder a private git history first, on my Mac only and never uploaded, since it isn't in this repo until item 14.
-  - Lighter packets: about 80% of a packet is the approved-wordings list (171 wordings, many near-copies), and the facts notes alone are about a quarter. Send only what this job can use (for example wordings for its role type, shorter facts), without hiding a wording the job needs.
-  - Slimmer helper startup: give the helper only the tools it needs. Find out whether this also works in my usual tailoring chats.
-  - Stay on Sonnet high, which beat medium 4 to 0 in my blind picks, with 1 about the same. Changed on Dec 20: Opus high, since Sonnet tailored much less than my applied resumes and Opus beat them 3 to 2.
-  - Measure with item 5: tokens per resume drop and quality doesn't.
-  - Verify: I judge Sonnet high before and after blind on the Compare Resumes page, and review a few new resumes.
-
 - [x] 7. [T] Record when each posting leaves its company's feed (the last time each scan saw it). Show each company's typical days open, and use it to flag likely short windows at companies that don't post deadlines.
 
 - [ ] 7b. [T] Newest-first reads that stop too early (found while building item 7). Some Workday boards are two newest-first lists back to back (KLA, Blue Origin, BD: 3 of 31), so the read stopped in the first list's "30+ days" tail and missed most of their new jobs. Apple pages read as fewer than 15 jobs, which was taken as the last page. Both counted as complete, so daily scans also skipped the keyword searches.
@@ -63,11 +55,6 @@ An item is done only when I've verified it works.
 - [ ] 8. [T] Check Email, once I've set up Gmail and tried the preview:
   - Dated round labels (recruiter screen, interview, final, offer), matching by requisition ID, and several applications at one company.
   - Compare results with and without Ollama. Keep Ollama until then.
-- [ ] 9. [T] Outcome capture (most of my applications still say "Applied"; Check Email fills this in), then an Insights page:
-  - Response rate and time to response by role type, company group, tier, and days from posted to applied. resume_log.csv already records group, fit, tier and years asked when I applied.
-  - Show the count with every rate. Below about 20 responses in a group, say it's too few to judge.
-  - Which resume versions got interviews. Comparing single bullets waits until there are hundreds of responses, since company, role and timing matter far more than one bullet.
-  - Outcomes become labels for the ranker (item 16).
 
 Restructure, with no behavior change. Lay the code out so a second app (the Resume Builder) can sit beside the tracker later as an optional part (item 14): tracker code, shared code (settings, storage, web server) and the board each in a clear place. Propose the layout in item 10's plan.
 For each restructure item, verify that a real scan finds the same results as before, and that the board, Site Check and Coverage Check still work.
@@ -77,9 +64,43 @@ For each restructure item, verify that a real scan finds the same results as bef
   - Keep the entry points working (auto_scan.py, review.py, site_check.py, coverage_check.py, the .command files).
   - Where the tests don't cover a site's parsing, first add a test using a saved sample response (GitHub's checks can't reach live job sites).
   - After installing, run a real scan to confirm the results match.
+  - Before changing code, record one real scan's site responses (kept in app/debug in my folder, never committed), so a replay can compare the old and new code's New Matches output in minutes. Use the same check for items 11, 13 and 12.
+
 - [ ] 11. [T] Split common.py into settings, the workbook/tracker model, and small utilities.
-- [ ] 12. [T] One storage module for the state files (auto_scan.json, state.json, watch_state.json, autoclear.json, review_pending.json, decisions.csv, desc_cache.json, the title logs and so on): one place to load and save them, with atomic writes.
+  - Done as one batch with item 13: both are small and change common.py.
+
 - [ ] 13. [T] Remove old migration code (LEGACY_LABELS, OLD_DEFAULTS, OLD_TRACKS and the like), after confirming my installed workbook and state files don't need it.
+
+- [ ] 12. [T] One storage module for the state files (auto_scan.json, state.json, watch_state.json, autoclear.json, review_pending.json, decisions.csv, desc_cache.json, the title logs and so on): one place to load and save them, with atomic writes.
+
+- [ ] 15. [T] Personal job ranker, first version: learns from my own decisions, and is measured before it's shown.
+  - Embed each posting (title plus the duties and qualifications text) with a small local embedding model through Ollama (for example nomic-embed-text), and store the vectors.
+  - Train a simple model (logistic regression) on Add and Top pick vs Skip, using item 3's saved text. Leave out automatic clears ("No decision after N days") and closed or broken-link skips: they aren't about the job.
+  - Test it on my newest decisions after training on older ones. It must beat today's Fit (62%, or 56% without top picks; after item 2's fix, whatever Fit scores then) or it isn't shown.
+  - Show it as its own score next to Fit, with a "My taste" order on New matches and My list. Don't change Apply Rank or jobs.csv columns yet.
+  - Verify: I read the test report and try the new order on my real board.
+
+- [ ] 16. [T] The ranker keeps learning as I decide.
+  - Refit after each scan (seconds at this size), counting recent decisions more, since what I want is shifting.
+  - Keep a new version only if it beats the current one on my latest decisions. Log each version and its score.
+  - It never hides jobs: New matches still opens on Newest found, so I keep seeing jobs it scores low and it can learn when it's wrong.
+  - After item 9, outcomes (screen, interview, offer) count as stronger signals than Add.
+  - Verify: after a week of decisions, the log shows refits and whether each beat the version before.
+
+- [ ] 9. [T] Outcome capture (most of my applications still say "Applied"; Check Email fills this in), then an Insights page:
+  - Response rate and time to response by role type, company group, tier, and days from posted to applied. resume_log.csv already records group, fit, tier and years asked when I applied.
+  - Show the count with every rate. Below about 20 responses in a group, say it's too few to judge.
+  - Which resume versions got interviews. Comparing single bullets waits until there are hundreds of responses, since company, role and timing matter far more than one bullet.
+  - Outcomes become labels for the ranker (item 16).
+
+- [ ] 6. [RB] Fewer tokens per resume. Moved up on Dec 18, after item 5's first benchmark. A resume takes in about 58k new tokens: about 29k is the packet, and about 26k is the helper's startup (instructions and tool descriptions).
+  - Give the Resume Builder folder a private git history first, on my Mac only and never uploaded, since it isn't in this repo until item 14.
+  - Lighter packets: about 80% of a packet is the approved-wordings list (171 wordings, many near-copies), and the facts notes alone are about a quarter. Send only what this job can use (for example wordings for its role type, shorter facts), without hiding a wording the job needs.
+  - Slimmer helper startup: give the helper only the tools it needs. Find out whether this also works in my usual tailoring chats.
+  - Stay on Sonnet high, which beat medium 4 to 0 in my blind picks, with 1 about the same. Changed on Dec 20: Opus high, since Sonnet tailored much less than my applied resumes and Opus beat them 3 to 2.
+  - Measure with item 5: tokens per resume drop and quality doesn't.
+  - Verify: I judge Sonnet high before and after blind on the Compare Resumes page, and review a few new resumes.
+  - Moved down on Dec 20 so the tracker's Gmail, restructure and fit predictor items come first. It's almost finished: wrap it up in its own Resume Builder session when convenient. It touches no tracker code, so it blocks nothing.
 
 - [ ] 14. [T+RB] Bring the Resume Builder into this repo as its own part of the app:
   - Optional: someone who downloads the Job Tracker from GitHub can use it with or without the Resume Builder. Without it, nothing about the Resume Builder shows or is needed (no Resumes tab, no extra setup or libraries); turning it on later is one simple step. One repo and shared code, so nothing is written twice.
@@ -88,29 +109,18 @@ For each restructure item, verify that a real scan finds the same results as bef
   - Its tailoring instructions become a /tailor skill.
   - Plan this one in detail with me first.
 
-- [ ] 15. [T] Personal job ranker, first version: learns from my own decisions, and is measured before it's shown.
-  - Embed each posting (title plus the duties and qualifications text) with a small local embedding model through Ollama (for example nomic-embed-text), and store the vectors.
-  - Train a simple model (logistic regression) on Add and Top pick vs Skip, using item 3's saved text. Leave out automatic clears ("No decision after N days") and closed or broken-link skips: they aren't about the job.
-  - Test it on my newest decisions after training on older ones. It must beat today's Fit (62%, or 56% without top picks; after item 2's fix, whatever Fit scores then) or it isn't shown.
-  - Show it as its own score next to Fit, with a "My taste" order on New matches and My list. Don't change Apply Rank or jobs.csv columns yet.
-  - Verify: I read the test report and try the new order on my real board.
-- [ ] 16. [T] The ranker keeps learning as I decide.
-  - Refit after each scan (seconds at this size), counting recent decisions more, since what I want is shifting.
-  - Keep a new version only if it beats the current one on my latest decisions. Log each version and its score.
-  - It never hides jobs: New matches still opens on Newest found, so I keep seeing jobs it scores low and it can learn when it's wrong.
-  - After item 9, outcomes (screen, interview, offer) count as stronger signals than Add.
-  - Verify: after a week of decisions, the log shows refits and whether each beat the version before.
-
 - [ ] 17. [T] Measure the link check against my own calls. Every expired or broken-link decision I record in the Resume Builder (job_decisions.csv) is a known answer. Report where the checker is wrong and fix what we can (for example, "still in the company's feed" for Workday companies). It stays a first guess: I still check links before tailoring.
   - Start with Eightfold and Google: as of Dec 18 the checker had never found a closed job there (143 and 41 links), so it probably can't tell. Item 7's record skips their links for that reason.
   - Known closings: use only the Expired calls from tailoring chats (job_decisions.csv: 33 by Dec 18), where I'd just opened the link. Dismissed and Set aside say nothing either way, and the board's Expired button doesn't count: I sometimes used it to mean "not applying". Compare each with what the checker said before I looked.
   - Feed those Expired calls into item 7's record as confirmed closings. They show that a job had closed by that day, not when it closed.
+
 - [ ] 18. [T] Audit deadline reading, so short windows aren't missed (follows item 1). Today 37 of about 1,700 saved postings give a deadline we can read.
   - For a sample of postings from every job-site system (Workday, Greenhouse, Eightfold, Apple, Google and so on), compare the deadline we read with the posting and with the site's own closing-date field, where its feed or job page has one.
   - Report what's missed (other wordings, relative windows like "7 days from posting", dates only in the site's data), fix what we can, and add each wording we find as a test.
   - Verify: I read the report, and a missed deadline from it now shows on my board.
 
 - [ ] 19. [T] SQLite behind the storage module for descriptions, decisions, scan history and state. Excel stays the source of truth for jobs and applications.
+
 - [ ] 20. [T+RB] Apply step: try workday-autofill (github.com/HarshadLambate/workday-autofill, MIT) on 3–5 real postings, running it once per job with that job's PDF (--resume). Then either wrap it or borrow its approach into the site modules. It must never click Submit; I do that.
 
 Parked (don't start): Settings tab #58, setup quiz #59, starter packs #60, one-click app #69, a background tailoring runner (claude -p).
