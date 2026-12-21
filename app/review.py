@@ -1034,10 +1034,20 @@ def status() -> dict:
 
 # ------------------------------------------------------------------ emails (Check Email's questions)
 def _job_brief(j) -> dict:
+    """A job as a choice on the Emails tab, with what tells it apart from a job of the same name."""
     d = common.to_date(j.get("date_applied"))
+    loc = re.sub(r",?\s*(United States|USA|US)$", "", str(j.get("location") or "").strip())
+    loc = re.sub(r"\s*\((US|USA)\)", "", loc)
+    link = str(j.get("link") or "")
+    try:
+        ref = common.job_ref(link, str(j.get("description") or "")) or ""
+    except Exception:
+        ref = ""
+    pay = common.fmt_pay(j.get("pay_min"), j.get("pay_max"), j.get("pay_unit")) if j.get("pay_min") else ""
     return {"id": str(j.get("id")), "company": j.get("company") or "", "title": j.get("title") or "",
             "status": j.get("status") or "", "applied": d.isoformat() if isinstance(d, dt.date) else "",
-            "location": str(j.get("location") or "")[:40]}
+            "location": loc[:60], "city": loc.split(",")[0].strip(), "ref": ref, "pay": pay,
+            "link": link if link.startswith("http") else ""}
 
 
 def emails_json() -> dict:
@@ -1056,7 +1066,7 @@ def emails_json() -> dict:
                 and (j.get("applied") == "Yes" or str(j.get("id")) in it.get("options", []))]
         same.sort(key=lambda j: str(j.get("date_applied") or ""), reverse=True)
         keep = {k: it.get(k) for k in ("id", "kind", "date", "from_name", "from_addr", "subject", "cat", "snippet",
-                                       "link", "company", "why", "what", "answer", "saved")}
+                                       "link", "company", "why", "what", "answer", "saved", "hints", "by_why")}
         return {**keep, "job": _job_brief(by[it["job"]]) if it.get("job") in by else None,
                 "options": [_job_brief(by[o]) for o in it.get("options", []) if o in by],
                 "company_jobs": [_job_brief(j) for j in same],
@@ -1081,7 +1091,7 @@ def email_answer(body: dict) -> dict:
             return {**status(), "error": "That email isn't on the list any more. Reload the page."}
         if d["items"][iid].get("saved"):
             return {**status(), "error": "That answer is already in the workbook."}
-        email_review.answer(d, iid, None if job is None else str(job))
+        done = email_review.answer(d, iid, None if job is None else str(job))
         email_review.save(d)
         p = load_pending()
         key = f"email:{iid}"
@@ -1089,7 +1099,7 @@ def email_answer(body: dict) -> dict:
         if job is not None:
             p["decisions"].append({"key": key, "action": "Email", "reason": "", "id": iid, "row": {}})
         save_pending(p)
-    return status()
+    return {**status(), "also": len(done) - 1}
 
 
 # ------------------------------------------------------------------ web

@@ -540,8 +540,9 @@ def match_all(jobs, mails, threads, senders=None):
             job = by_id[next(iter(ids))]
             if x.job is not job:
                 m["match"] = email_match._found(job, "same conversation as another email about it")
-        elif (senders or {}).get(m["from_addr"]) in by_id and not x.why.startswith(("requisition", "job title")):
-            job = by_id[senders[m["from_addr"]]]
+        elif (senders or {}).get(email_review.sender_key(m["from_addr"], m["from_name"])) in by_id \
+                and not x.why.startswith(("requisition", "job title")):
+            job = by_id[senders[email_review.sender_key(m["from_addr"], m["from_name"])]]
             if job.get("status") not in CLOSED and x.job is not job:
                 m["match"] = email_match._found(job, "a recruiter you matched to this job before")
 

@@ -25,6 +25,11 @@ def load() -> dict:
         d = {}
     for k in ("items", "senders", "threads"):
         d.setdefault(k, {})
+    for a in [a for a in d["senders"] if "|" not in a]:  # remembered by address alone (first version)
+        v = d["senders"].pop(a)
+        it = next((i for i in d["items"].values() if i["from_addr"] == a and i.get("answer") == v["job"]), None)
+        if it:
+            d["senders"][sender_key(a, it.get("from_name"))] = v
     d.setdefault("stats", {})
     for k in ("asked", "among", "auto_fixed"):
         d["stats"].setdefault(k, 0)
@@ -50,6 +55,24 @@ def personal(addr, shared=False) -> bool:
     return bool(addr) and not shared and not ROBOT.search(addr)
 
 
+def hints(m, jobs) -> dict:
+    """{job id: what in the whole email points to it}: its city or requisition ID, when only some of the jobs have it."""
+    from common import job_ref
+    text = f"{m.get('subject') or ''} {m.get('body') or ''}".lower()
+    out = {}
+    for j in jobs:
+        city = str(j.get("location") or "").split(",")[0].split("(")[0].strip()
+        try:
+            ref = job_ref(str(j.get("link") or ""), "") or ""
+        except Exception:
+            ref = ""
+        if ref and len(ref) >= 4 and ref.lower() in text:
+            out[str(j.get("id"))] = f"requisition {ref}"
+        elif len(city) >= 4 and re.search(r"\b" + re.escape(city.lower()) + r"\b", text):
+            out[str(j.get("id"))] = city
+    return out if len(out) < len(list(jobs)) else {}
+
+
 def snippet(body) -> str:
     return " ".join(str(body or "").split())[:600]
 
@@ -66,6 +89,7 @@ def add(d, m, cat, kind, job=None, options=(), why="", what="", before=None, com
         "snippet": snippet(m.get("body")), "link": m.get("link") or "", "refs": list(m.get("refs") or [])[:20],
         "company": company or (job or {}).get("company") or "", "job": str(job["id"]) if job else None,
         "options": [str(j.get("id")) for j in options if j.get("id") is not None][:12], "why": why, "what": what,
+        "hints": hints(m, options),
         "before": before or {}, "after": snap(job) if job and kind == "auto" else {},
         "answer": None, "saved": False}
 
@@ -75,45 +99,78 @@ def memory(d: dict, today=None) -> tuple:
     today = today or dt.date.today()
     cutoff = (today - dt.timedelta(days=SENDER_DAYS)).isoformat()
     return dict(d["threads"]), {a: v["job"] for a, v in d["senders"].items() if v.get("date", "") >= cutoff}
+    # sender keys are sender_key(address, name)
 
 
-def answer(d, item_id, job) -> dict:
-    """Your answer: a job id, 'none' (not about a job you track), or None to take it back."""
-    it = d["items"][item_id]
+def sender_key(addr, name="") -> str:
+    """A recruiter: the address with the name shown, since a company's scheduling mailbox can write for several
+    recruiters ("Philips - Kayla Chelko" <philips123@...>)."""
+    return f"{str(addr or '').lower()}|{' '.join(str(name or '').lower().split())}"
+
+
+def _uncount(d, it):
     c = it.get("counted")
-    if c:
-        if c in ("among", "asked_only"):
-            d["stats"]["asked"] -= 1
-        if c in ("among", "auto_fixed"):
-            d["stats"][c] -= 1
-        it["counted"] = None
+    if c in ("among", "asked_only"):
+        d["stats"]["asked"] -= 1
+    if c in ("among", "auto_fixed"):
+        d["stats"][c] -= 1
+    it["counted"] = None
+
+
+def _forget(d, it):
     for k in [it["id"], *it.get("refs", [])]:
         if d["threads"].get(k) == it.get("answer"):
             d["threads"].pop(k, None)
-    s = d["senders"].get(it["from_addr"])
+    key = sender_key(it["from_addr"], it.get("from_name"))
+    s = d["senders"].get(key)
     if s and s.get("job") == it.get("answer"):
-        d["senders"].pop(it["from_addr"], None)
-    it["answer"], it["saved"] = (str(job) if job is not None else None), False
+        d["senders"].pop(key, None)
+
+
+def answer(d, item_id, job) -> list:
+    """Your answer: a job id, 'none' (not about a job you track), or None to take it back. Other emails still waiting
+    in the same conversation (or, for a job, from the same recruiter) get the same answer; taking it back takes
+    theirs back too. Returns the emails answered."""
+    it = d["items"][item_id]
+    for o in d["items"].values():  # take back what an earlier answer to this email filled in
+        if o.get("by") == item_id and not o.get("saved"):
+            _forget(d, o)
+            o.update(answer=None, by=None)
+    _uncount(d, it)
+    _forget(d, it)
+    it["answer"], it["saved"], it["by"] = (str(job) if job is not None else None), False, None
     if job is None:
-        return it
+        return [it]
     # how well it's doing: for questions, was the right job among its guesses; for its own matches, a fix = wrong
     if it["kind"] == "auto":
         it["counted"] = "auto_fixed"
+        d["stats"]["auto_fixed"] += 1
     else:
         d["stats"]["asked"] += 1
-        it["counted"] = "among" if str(job) in it.get("options", []) else None
-        if it["counted"]:
+        it["counted"] = "among" if str(job) in it.get("options", []) else "asked_only"
+        if it["counted"] == "among":
             d["stats"]["among"] += 1
-        else:
-            it["counted"] = "asked_only"
-    if it["counted"] in ("auto_fixed",):
-        d["stats"]["auto_fixed"] += 1
+    ids = {it["id"], *it.get("refs", [])}
+    me = sender_key(it["from_addr"], it.get("from_name"))
+    mine = personal(it["from_addr"], it.get("shared"))
     if job != "none":
-        for k in [it["id"], *it.get("refs", [])]:
+        for k in ids:
             d["threads"][k] = str(job)
-        if personal(it["from_addr"], it.get("shared")):
-            d["senders"][it["from_addr"]] = {"job": str(job), "date": dt.date.today().isoformat()}
-    return it
+        if mine:
+            d["senders"][me] = {"job": str(job), "date": dt.date.today().isoformat()}
+    done = [it]
+    if it["kind"] != "ask":
+        return done
+    for o in d["items"].values():
+        if o is it or o["kind"] != "ask" or o.get("answer") is not None or o.get("saved"):
+            continue
+        same_convo = bool(ids & {o["id"], *o.get("refs", [])})
+        same_person = job != "none" and mine and sender_key(o["from_addr"], o.get("from_name")) == me
+        if same_convo or same_person:
+            o.update(answer=str(job), by=it["id"], saved=False,
+                     by_why="same conversation" if same_convo else "same recruiter")
+            done.append(o)
+    return done
 
 
 def waiting(d) -> list:

@@ -1024,21 +1024,41 @@ api("/api/settings").then((s) => {
 // ------------------------------------------------------------------ Emails: which job is this email about?
 let edata = null,
   eopen = null; // the matched email whose "Wrong job?" picker is open
-const jobLabel = (j) =>
-  `#${j.id} ${j.title}${j.status ? " · " + j.status : ""}${j.applied ? " · applied " + j.applied.slice(5) : ""}`;
+const jobLabel = (j) => `#${j.id} ${j.title}${j.location ? " · " + j.location : ""}${j.status ? " · " + j.status : ""}`;
+function jobDetails(j) {
+  return [j.location, j.ref ? "Req " + j.ref : "", j.pay, j.status, j.applied ? "applied " + j.applied.slice(5) : ""]
+    .filter(Boolean)
+    .join(" · ");
+}
+// does the email name this job's city or requisition ID? (from the whole email when Check Email read it)
+function hint(it, j) {
+  if (it.hints && it.hints[j.id]) return it.hints[j.id];
+  const t = `${it.subject} ${it.snippet}`.toLowerCase();
+  if (j.ref && j.ref.length >= 4 && t.includes(j.ref.toLowerCase())) return "requisition " + j.ref;
+  if (j.city && j.city.length >= 4 && t.includes(j.city.toLowerCase())) return j.city;
+  return "";
+}
 function picker(it) {
   const opts =
     it.kind === "auto" ? it.company_jobs.filter((j) => !it.job || j.id !== it.job.id).slice(0, 4) : it.options;
   const seen = new Set(opts.map((j) => j.id));
   if (it.kind === "auto" && it.job) seen.add(it.job.id);
-  const btn = opts
-    .map((j) => `<button class="add" data-pick="${esc(j.id)}" title="${esc(j.location || "")}">${esc(jobLabel(j))}</button>`)
+  const hints = opts.map((j) => hint(it, j));
+  const some = hints.filter(Boolean).length;
+  const rows = opts
+    .map((j, n) => {
+      const h = some && some < opts.length ? hints[n] : "";
+      return `<div class="opt${h ? " hit" : ""}"><button class="add" data-pick="${esc(j.id)}">#${esc(j.id)} ${esc(j.title)}</button><span class="od">${esc(jobDetails(j))}</span>${
+        h ? `<span class="g">The email mentions ${esc(h)}</span>` : ""
+      }${j.link ? `<a class="lnk" href="${esc(j.link)}" target="_blank" rel="noopener">Posting &#8599;</a>` : ""}</div>`;
+    })
     .join("");
   const same = it.company_jobs.filter((j) => !seen.has(j.id));
   const near = new Set(same.map((j) => j.id));
   const rest = edata.all_jobs.filter((j) => !seen.has(j.id) && !near.has(j.id));
-  const o = (j, co) => `<option value="${esc(j.id)}">${esc((co ? j.company + ": " : "") + jobLabel(j))}</option>`;
-  return `<div class="btns">${btn}<select data-sel><option value="">${btn ? "Another job..." : "Pick the job..."}</option>${
+  const o = (j, co) =>
+    `<option value="${esc(j.id)}">${esc((co ? j.company + ": " : "") + `#${j.id} ${j.title} · ` + jobDetails(j))}</option>`;
+  return `<div class="opts">${rows}</div><div class="btns"><select data-sel><option value="">${rows ? "Another job..." : "Pick the job..."}</option>${
     same.length ? `<optgroup label="${esc(it.company || "This company")}">${same.map((j) => o(j)).join("")}</optgroup>` : ""
   }<optgroup label="All your applications">${rest.map((j) => o(j, true)).join("")}</optgroup></select><button data-pick="none">Not about a job I track</button>${
     it.link ? `<a class="lnk" href="${esc(it.link)}" target="_blank" rel="noopener">Open in Gmail &#8599;</a>` : ""
@@ -1046,7 +1066,8 @@ function picker(it) {
 }
 function picked(it) {
   const what = it.answer === "none" ? "not about a job you track" : it.picked ? jobLabel(it.picked) : "#" + it.answer;
-  return `<div class="picked">You picked: <b>${esc(what)}</b>${it.saved ? " (saved)" : ` <button class="act" data-undo="1">Undo</button>`}</div>`;
+  const how = it.by_why ? ` <span class="sub">(${esc(it.by_why)} as an email you answered)</span>` : "";
+  return `<div class="picked">You picked: <b>${esc(what)}</b>${how}${it.saved ? " (saved)" : ` <button class="act" data-undo="1">Undo</button>`}</div>`;
 }
 function emailHead(it) {
   return `<div class="top"><span class="co">${esc(it.company || it.from_name || it.from_addr)}</span><span class="g">${esc(it.cat)}</span><span class="sub">${esc(it.date)}</span></div><div class="ti">${esc(it.subject)}</div><div class="sub">From ${esc(it.from_name)} &lt;${esc(it.from_addr)}&gt;</div>${
@@ -1067,6 +1088,7 @@ function autoCard(it) {
   }</div>`;
 }
 async function loadEmails() {
+  msg("");
   data = null;
   $("#filters").innerHTML = "";
   $("#nudge").innerHTML = "";
@@ -1100,6 +1122,7 @@ async function emailAnswer(id, job) {
   pend(st);
   eopen = null;
   await loadEmails();
+  if (st.also) msg(`Also answered ${st.also} other waiting email(s) from the same recruiter or conversation. Undo there if one is about another job.`);
 }
 $("#list").addEventListener("click", (e) => {
   if (tab !== "emails") return;

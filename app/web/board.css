@@ -730,3 +730,30 @@ a {
 .arr {
   color: var(--mut);
 }
+.opts {
+  margin-top: 10px;
+}
+.opt {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+  padding: 4px 6px;
+  border-radius: 8px;
+}
+.opt.hit {
+  background: var(--chip);
+}
+.opt button {
+  font: inherit;
+  border-radius: 7px;
+  padding: 5px 12px;
+  cursor: pointer;
+  border: 1px solid var(--ok);
+  background: var(--card);
+  color: var(--ok);
+}
+.opt .od {
+  color: var(--mut);
+  font-size: 13px;
+}
