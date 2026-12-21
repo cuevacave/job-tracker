@@ -48,7 +48,7 @@ An item is done only when I've verified it works.
 
 - [x] 7. [T] Record when each posting leaves its company's feed (the last time each scan saw it). Show each company's typical days open, and use it to flag likely short windows at companies that don't post deadlines.
 
-- [ ] 7b. [T] Newest-first reads that stop too early (found while building item 7). Some Workday boards are two newest-first lists back to back (KLA, Blue Origin, BD: 3 of 31), so the read stopped in the first list's "30+ days" tail and missed most of their new jobs. Apple pages read as fewer than 15 jobs, which was taken as the last page. Both counted as complete, so daily scans also skipped the keyword searches.
+- [x] 7b. [T] Newest-first reads that stop too early (found while building item 7). Some Workday boards are two newest-first lists back to back (KLA, Blue Origin, BD: 3 of 31), so the read stopped in the first list's "30+ days" tail and missed most of their new jobs. Apple pages read as fewer than 15 jobs, which was taken as the last page. Both counted as complete, so daily scans also skipped the keyword searches.
   - Read each Workday board to the end once a month, and every scan for a board that starts over; don't judge Apple's last page by its size.
   - Verify: KLA, Blue Origin and Apple show recent matches on my board that they didn't before.
 
