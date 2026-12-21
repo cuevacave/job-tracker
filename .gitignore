@@ -38,3 +38,5 @@ CLAUDE.local.md
 .venv/
 app/decision_texts.jsonl.gz
 app/posting_days.json
+app/email_ai.jsonl
+app/check_email.lock

@@ -27,6 +27,8 @@ WB_PATH = ROOT / "Job_Tracker.xlsx"
 RESUME_LOG = ROOT.parent / "Resume Builder" / "resume_log.csv"  # written only by the resume builder; read here
 STATE_PATH = APP_DIR / "state.json"
 ACCOUNTS_PATH = APP_DIR / "accounts.json"
+SCAN_LOCK = APP_DIR / "auto_scan.lock"  # held while a scan runs
+EMAIL_LOCK = APP_DIR / "check_email.lock"  # held while Check Email runs
 BACKUP_DIR = APP_DIR / "backups"
 POSTINGS_DIR = ROOT / "Postings"
 BACKUPS_KEEP = 10    # newest workbook backups kept...
@@ -1292,6 +1294,20 @@ def clipboard_set(text: str):
         pass
 
 
+def lock_running(path: Path) -> bool:
+    """Is the program that wrote its process number into this lock file still running?"""
+    try:
+        pid = int(path.read_text().strip())
+        if pid == os.getpid():
+            return False
+        os.kill(pid, 0)
+        return True
+    except PermissionError:
+        return True
+    except (OSError, ValueError):
+        return False
+
+
 # ---------------------------------------------------------------- local AI (Ollama)
 OLLAMA = "http://localhost:11434"
 
@@ -1341,8 +1357,36 @@ def stop_ollama():
     _server = None
 
 
+def mac_memory() -> dict | None:
+    """Memory right now, from macOS's own tools: GB available (free, or cached files macOS can drop), GB of overflow
+    memory (swap) in use, and macOS's pressure level (1 normal, 2 warning, 4 critical). None if it can't be read."""
+    if sys.platform != "darwin":
+        return None
+    try:
+        vm = subprocess.run(["/usr/bin/vm_stat"], capture_output=True, text=True, timeout=5).stdout
+        ctl = subprocess.run(["/usr/sbin/sysctl", "-n", "kern.memorystatus_vm_pressure_level", "vm.swapusage"],
+                             capture_output=True, text=True, timeout=5).stdout
+        page = int(re.search(r"page size of (\d+)", vm).group(1))
+        pages = {k.strip().strip('"'): int(v) for k, v in re.findall(r"^(.+?):\s+(\d+)\.", vm, re.M)}
+        usable = pages["Pages free"] + pages["File-backed pages"] + pages.get("Pages purgeable", 0)
+        swap = re.search(r"used = ([\d.]+)M", ctl)
+        return {"available": usable * page / 2**30, "swap": float(swap.group(1)) / 1024 if swap else 0.0,
+                "pressure": int(ctl.split()[0])}
+    except Exception:
+        return None
+
+
 class AI:
-    """Thin wrapper around a local Ollama model. All calls fail soft (return None)."""
+    """Thin wrapper around a local Ollama model. All calls fail soft (return None).
+    Memory guard: the model takes several GB, and running it without room froze a 16 GB Mac. So it isn't loaded unless
+    it fits with SPARE_GB to spare, and it's unloaded as soon as the Mac runs short. The rules then do the rest."""
+
+    SPARE_GB = 2.5     # keep this much free for everything else when the model loads
+    WORKING_GB = 1.1   # what the model uses on top of its file size
+    LOW_GB = 1.0       # with the model loaded: less than this available = stop
+    SWAP_GROWTH_GB = 1.0  # overflow memory grew this much since the model loaded = stop
+    REST = 0.0         # rest after each request, as a share of the time it took (Check Email sets it)
+    REST_MAX = 8.0
 
     def __init__(self, settings: dict):
         self.model = str(settings.get("ai_model") or "qwen3:4b").strip()
@@ -1362,8 +1406,52 @@ class AI:
         if not any(n == self.model or n.split(":")[0] == self.model or n.startswith(self.model) for n in names):
             self.reason = f"model {self.model} not downloaded (run Setup again)"
             return
+        self.size_gb = next((m.get("size", 0) / 2**30 for m in tags.get("models", [])
+                             if m.get("name", "").startswith(self.model)), 0)
+        short = self._short_of_memory()
+        if short:
+            self.reason = short
+            return
         self.enabled = True
         self.reason = ""
+
+    def _loaded(self) -> bool:
+        try:
+            models = requests.get(f"{OLLAMA}/api/ps", timeout=2).json().get("models") or []
+            return any(m.get("name", "").startswith(self.model) for m in models)
+        except Exception:
+            return False
+
+    def _short_of_memory(self) -> str:
+        """Why the AI shouldn't run right now, or '' if there's room (or it can't tell)."""
+        m = mac_memory()
+        if m is None:
+            return ""
+        if m["pressure"] >= 2:
+            return "your Mac is low on memory right now"
+        if not getattr(self, "calls", 0) and not self._loaded():  # it would have to be loaded first
+            need = self.size_gb + self.WORKING_GB + self.SPARE_GB
+            if m["available"] < need:
+                return (f"not enough free memory: {self.model} needs about {need:.1f} GB free and "
+                        f"{m['available']:.1f} GB is. Close some apps or browser windows, or use a smaller AI model")
+            self._swap0 = m["swap"]
+            return ""
+        self._swap0 = min(getattr(self, "_swap0", m["swap"]), m["swap"])
+        if m["available"] < self.LOW_GB or m["swap"] - self._swap0 > self.SWAP_GROWTH_GB:
+            return "your Mac was running out of memory"
+        return ""
+
+    def unload(self):
+        """Give the model's memory back now (Ollama would keep it for minutes)."""
+        try:
+            requests.post(f"{OLLAMA}/api/generate", json={"model": self.model, "keep_alive": 0}, timeout=10)
+        except Exception:
+            pass
+
+    def _switch_off(self, reason: str):
+        self.enabled = False
+        self.reason = reason
+        self.unload()
 
     FIRST_TIMEOUT = 150  # the first request also loads the model into memory
     TIMEOUT = 75
@@ -1373,6 +1461,17 @@ class AI:
         import time
         if not self.enabled:
             return None
+        if self.REST and getattr(self, "last_secs", 0):
+            time.sleep(min(self.last_secs * self.REST, self.REST_MAX))  # let the Mac cool down a little
+        short = self._short_of_memory()
+        if short:
+            self._switch_off(short)
+            print(f"\n  (The AI is switched off for the rest of this run: {short}.\n"
+                  f"   Everything still works with the rules.)")
+            return None
+        if not getattr(self, "calls", 0):
+            import atexit
+            atexit.register(self.unload)
         body = {
             "model": self.model,
             "messages": ([{"role": "system", "content": system}] if system else [])
@@ -1380,7 +1479,7 @@ class AI:
             "format": schema,
             "stream": False,
             "think": False,
-            "keep_alive": "10m",
+            "keep_alive": "3m",  # if the window is closed mid-run, the memory comes back soon
             "options": {"temperature": 0, "num_ctx": 6144},
         }
         limit = self.FIRST_TIMEOUT if not getattr(self, "calls", 0) else self.TIMEOUT
@@ -1399,8 +1498,7 @@ class AI:
                 self.last_secs = time.time() - t0
                 return json.loads(content)
             except requests.exceptions.Timeout:
-                self.enabled = False
-                self.reason = f"took over {limit}s, too slow on this Mac right now"
+                self._switch_off(f"took over {limit}s, too slow on this Mac right now")
                 print(f"\n  (The AI took over {limit} seconds, so it's switched off for the rest of this run.\n"
                       f"   Everything still works with the rules. If this keeps happening, try the smaller model:\n"
                       f"   Settings tab > AI model > qwen3:1.7b, then run Setup.)")

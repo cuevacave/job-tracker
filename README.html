@@ -176,7 +176,7 @@ li { margin:.2em 0; }
 <p><strong>Areas tab.</strong> It starts empty. List the metros you'd move to, from most to least preferred, each with a center city, a radius, extra points and a <strong>Tier</strong> (1 = best; blank = 2), e.g. <code>Boston metro | Boston, MA | 40 | 1 | 2</code>. A row with just a state code (e.g. <code>CO</code>) covers the whole state. Order matters: a job counts toward the first row it falls in, so put a city above its state (<code>Denver metro</code> above <code>CO</code>). Home is always Tier 1, remote jobs Tier 3, anywhere else in the US Tier 4.</p>
 <p><strong>Watch: locations to include</strong> starts as <code>Home, Area, Region, Remote, Elsewhere</code> (all of the US). Once your Home and Areas are set, remove <code>Elsewhere</code> to see only the places you'd consider.</p>
 <p><strong>Watchlist tab.</strong> It starts with five example companies from different fields, all paused (Active = No). Turn on the ones you want, delete the rest, and add your own: see <a href="#adding-a-company">Adding a company</a> and <a href="#starter-packs">Starter packs</a>.</p>
-<p><strong>Better AI fit scores:</strong> in Settings, change <strong>AI model</strong> to <code>qwen3:8b</code> if your Mac has 16 GB of memory or more, then run Setup again. It's slower, but noticeably better at judging fit.</p>
+<p><strong>Better AI fit scores:</strong> in Settings, change <strong>AI model</strong> to <code>qwen3:8b</code> if your Mac has 16 GB of memory or more (it needs about 8.5 GB free to start, so more than 16 GB is best if you keep a lot open), then run Setup again. It's slower, but noticeably better at judging fit.</p>
 <h2 id="usage">Usage</h2>
 <p>Double-click any of these in your Job Tracker folder. If Excel has the tracker open, the tool asks you to save and close it first.</p>
 <h3 id="add-job">Add Job</h3>
@@ -364,12 +364,13 @@ li { margin:.2em 0; }
 <h3 id="check-email">Check Email</h3>
 <p>Double-click <strong>Check Email</strong>. It reads recent emails from the accounts you added in Setup and:</p>
 <ul>
-<li><strong>Matches each email to a job</strong> in your tracker (or adds the job if it's a confirmation for one you didn't track).</li>
-<li><strong>Updates the Status:</strong> Applied, Screening, Assessment, Interview, Offer, Rejected.</li>
+<li><strong>Matches each email to a job</strong> in your tracker, by requisition ID, conversation, job title and application date (or adds the job if it's a confirmation for one you didn't track). If several jobs at a company fit, it asks you on <strong>Needs Review</strong> instead of guessing.</li>
+<li><strong>Updates the Status:</strong> Applied, Screening, Assessment, Interview, Offer, Rejected, Withdrawn. Interview rounds are dated in the job's Email History, and reminders don't count as new rounds.</li>
 <li><strong>Suggests follow-ups</strong> after 10 days without a reply, and marks <strong>Ghosted</strong> after 30 (both changeable in Settings).</li>
 <li><strong>Logs every change</strong> on the <strong>Activity Log</strong> tab, and puts emails it isn't sure about on <strong>Needs Review</strong>, so you can check them and mark <strong>Done? = Yes</strong>.</li>
 </ul>
-<p><strong>Preview first:</strong> when you open Check Email it asks <strong>1 = preview</strong> or <strong>2 = check and update</strong>. A preview goes through your email the same way but saves nothing. It lists every status change, new job, Needs Review item, follow-up and Ghosted mark that a real run would make, and the full list is saved to <code>app/debug/email_preview.csv</code>. The first time, it picks the preview for you.</p>
+<p><strong>Preview first:</strong> when you open Check Email it asks <strong>1 = preview</strong> or <strong>2 = check and update</strong>. A preview goes through your email the same way but saves nothing. It lists every status change, new job, Needs Review item, follow-up and Ghosted mark that a real run would make, and the full list is saved to <code>app/debug/email_preview.csv</code>, with the reason each job was picked. The first time, it picks the preview for you.</p>
+<p><strong>Easy on your Mac:</strong> the AI reads only the emails the simple rules can't. It doesn't start unless there's enough free memory, and it stops if your Mac runs low; the rules then finish the job. If you close the window partway, the next run reuses the AI's answers so far. Check Email and the job scan wait for each other.</p>
 <p><strong>Phone tip:</strong> email yourself a job link with "job" in the subject. The next Check Email adds it, or marks it applied if the subject also says "applied".</p>
 <h3 id="rescore-jobs">Rescore Jobs</h3>
 <p>After changing your keywords, background, pay target or AI model, double-click <strong>Rescore Jobs</strong>. It re-rates every job on To Apply (or every job, if you choose) and shows each change. Jobs whose saved posting looks incomplete are listed so you can re-read them (Add Job → paste the link → <code>r</code>).</p>
@@ -836,6 +837,10 @@ li { margin:.2em 0; }
 <tr>
 <td>"The tracker is open in Excel"</td>
 <td>Save and close it (Cmd+S, then Cmd+W), then press Enter.</td>
+</tr>
+<tr>
+<td>AI is off: "not enough free memory"</td>
+<td>Close some apps or browser windows, or switch Settings → AI model to <code>qwen3:4b</code> and run Setup. Everything still works without AI.</td>
 </tr>
 <tr>
 <td>AI is off, or "took over 75 seconds"</td>

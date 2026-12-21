@@ -6,17 +6,21 @@ import datetime as dt
 import email
 import imaplib
 import json
+import os
 import re
 import sys
+import time
 from email.header import decode_header, make_header
 from email.utils import parseaddr, parsedate_to_datetime
 from pathlib import Path
 from urllib.parse import quote
 
+import email_match
 import perks
 import scoring
-from common import (ACCOUNTS_PATH, AI, Tracker, add_log, load_state, norm_url, num, save_state, status_rank,
-                    to_date, today, yes)
+from common import (ACCOUNTS_PATH, AI, CLOSED, EMAIL_LOCK, SCAN_LOCK, Tracker, add_log, load_state, lock_running, num,
+                    save_state, status_rank, to_date, today, yes)
+from email_match import norm  # noqa: F401
 
 KEYRING_SERVICE = "JobTracker-Gmail"
 
@@ -25,14 +29,18 @@ KEYRING_SERVICE = "JobTracker-Gmail"
 PREVIEW = any(a in ("--preview", "--dry-run") for a in sys.argv[1:])
 PREVIEW_CSV = Path(__file__).resolve().parent / "debug" / "email_preview.csv"
 PREVIEW_COLS = ["Date", "Account", "From", "Subject", "Category", "Job ID", "Company", "Title", "What would change",
-                "Gmail link"]
+                "Gmail link", "Why this job", "Read by"]
+# The AI's answer for each email, kept as it goes (never the email's text), so a run that was stopped doesn't ask it
+# all over again, and a real run reuses the preview's answers.
+AI_ANSWERS = Path(__file__).resolve().parent / "email_ai.jsonl"
+KEEP_DAYS = 200
 CHANGES: list = []  # one row per change this run (or would) make, in PREVIEW_COLS order
 
 
-def record(when_date, acct, frm, subject, cat, job, what, link=""):
+def record(when_date, acct, frm, subject, cat, job, what, link="", why="", by=""):
     job = job or {}
     CHANGES.append([str(when_date), acct, frm, (subject or "")[:200], cat, job.get("id") or "",
-                    job.get("company") or "", job.get("title") or "", what, link])
+                    job.get("company") or "", job.get("title") or "", what, link, why, by])
 
 # ------------------------------------------------------------------ filters
 ATS_DOMAINS = ["greenhouse", "lever.co", "hire.lever", "myworkday", "workday", "icims", "smartrecruiters",
@@ -41,7 +49,8 @@ ATS_DOMAINS = ["greenhouse", "lever.co", "hire.lever", "myworkday", "workday", "
                "oraclecloud", "rippling", "pinpointhq", "teamtailor", "gem.com", "goodtime", "calendly",
                "hirevue", "codesignal", "hackerrank", "karat", "talentlyft", "eightfold", "phenom",
                "avature", "brassring", "indeedemail", "indeed.com", "linkedin.com", "joinhandshake",
-               "ziprecruiter", "wellfound", "glassdoor", "dice.com", "usajobs"]
+               "ziprecruiter", "wellfound", "glassdoor", "dice.com", "usajobs", "ns2cloud", "vssend",
+               "predictiveindex", "workflow.mail"]
 SUBJECT_HINTS = re.compile(
     r"applica|applying|applied|interview|candida|position|role\b|opportunit|recruit|talent|career|"
     r"hiring|offer|assessment|unfortunately|next steps|your (resume|profile)|thank you for your interest|"
@@ -53,17 +62,27 @@ ALERT_PATTERNS = re.compile(
     r"profile views?|who viewed|invitation to connect|connect with|promoted|sale|% off|unsubscribe",
     re.I)
 
+# Checked against the subject only, before RULES
+SUBJECT_RULES = [
+    ("Withdrawn", r"(confirm\w*|notice) of (your )?withdrawal|application (has been |was |is )?withdrawn|"
+                  r"withdrawal (confirm\w*|of your application)|you('ve| have) withdrawn"),
+    ("Incomplete", r"application (is|was) (still )?(incomplete|not complete|unfinished)|(finish|complete) your [\w ]{0,25}application|"
+                   r"incomplete (job )?application"),
+    ("Form request", r"reasonable accommodation|\bCOI\b|conflict of interest|(disclosure|consent|information|request) forms?\b"),
+]
 RULES = [  # (category, regex) checked in order
     ("Offer", r"pleased to (offer|extend)|extend (you )?an offer|offer letter|job offer|formal offer|verbal offer"),
     ("Rejected", r"unfortunately|not (to )?(be )?moving forward|move forward with other|decided to (pursue|proceed with) other|"
                  r"other candidates|not been selected|were not selected|won't be moving|will not be moving|"
                  r"position has (been|now been) filled|regret to inform|decided not to proceed|not a match at this time|"
+                 r"unable to (move|advance|progress) (you|your application)|not (move|advance|progress|proceed) (you|your application)|"
+                 r"(does|do) not meet the (basic|minimum|required|necessary) (qualification|requirement)|"
                  r"no longer under consideration|not able to offer you|pursue other applicants|closed the position"),
     ("Assessment", r"assessment|coding challenge|hackerrank|codesignal|take[- ]home|online test|skills test|"
                    r"case study|exercise to complete|questionnaire to complete|hirevue|video interview link|karat"),
-    ("Screening", r"phone screen|recruiter (call|screen)|initial (call|conversation|screen|chat)|introductory call|"
+    ("Screening", r"phone (screen|interview)|recruiter (interview|conversation)|recruiter (call|screen)|initial (call|conversation|screen|chat)|introductory call|"
                   r"quick call|brief call|screening call"),
-    ("Interview", r"invit\w* you to (an? |the )?(interview|meet|speak|chat|a call)|schedule (an?|your|the|some) "
+    ("Interview", r"invit\w* you to (an? |the )?(interview|meet|speak|chat(?! with (an? )?[\w ]{0,20}employee)|a call)|schedule (an?|your|the|some) "
                   r"(interview|call|time|conversation)|interview (with|on|at|is scheduled|confirm\w*|invit\w*|request|"
                   r"details|availability)|your availability|calendly\.com|next round|on-?site interview|"
                   r"like to (meet|speak|talk|chat) with you|love to (meet|speak|talk|chat)|move you forward to"),
@@ -75,8 +94,14 @@ RULES = [  # (category, regex) checked in order
                           r"(a|an) (new )?(role|position|opportunity)|your background (looks|seems|is a)"),
 ]
 RULES = [(c, re.compile(p, re.I)) for c, p in RULES]
+SUBJECT_RULES = [(c, re.compile(p, re.I)) for c, p in SUBJECT_RULES]
+# "If you're selected, we'll schedule an interview" in a confirmation is not an interview
+IFFY = re.compile(r"\b(if|should (you|your|we|there)|in the event|may|might|could|as well as|whether)\b", re.I)
+NO_REPLIES = re.compile(r"unfortunately,?[^.]{0,60}(unable|not able|can(no|')t|cannot)[^.]{0,30}(respond|reply|contact|provide|answer)", re.I)
+SOFT_NO = re.compile(r"however|regret|although|other (applicants|candidates)|pursue|highly competitive|at this time|"
+                     r"no longer|not (be )?(able|selected|proceed)|position (has|was)", re.I)
 STATUS_OF = {"Applied": "Applied", "Screening": "Screening", "Interview": "Interview", "Assessment": "Assessment",
-             "Rejected": "Rejected", "Offer": "Offer"}
+             "Rejected": "Rejected", "Offer": "Offer", "Withdrawn": "Withdrawn"}
 
 AI_SCHEMA = {
     "type": "object",
@@ -100,20 +125,10 @@ AI_SYSTEM = ("You sort a job seeker's emails. 'Applied' = confirmation that an a
              "ads. company = the hiring company (not the ATS like Greenhouse/Workday/LinkedIn). interview_time = "
              "date/time if one is proposed or confirmed, else empty.")
 
-STOP = {"inc", "llc", "ltd", "corp", "corporation", "co", "company", "the", "group", "holdings", "plc", "lp",
-        "technologies", "technology", "solutions", "services", "international", "usa", "us", "na", "careers",
-        "jobs", "talent", "team", "recruiting", "hiring", "hr", "noreply", "no", "reply", "do", "not"}
-
-
-def norm(s: str) -> str:
-    s = re.sub(r"[^a-z0-9 ]+", " ", str(s or "").lower())
-    return " ".join(w for w in s.split() if w not in STOP)
-
-
 # ------------------------------------------------------------------ email parsing
 def dec(v) -> str:
     try:
-        return str(make_header(decode_header(v or "")))
+        return re.sub(r"\s+", " ", str(make_header(decode_header(v or "")))).strip()
     except Exception:
         return str(v or "")
 
@@ -154,34 +169,91 @@ def gmail_link(account, msgid):
 
 # ------------------------------------------------------------------ classification
 def rule_classify(subject, body):
-    text = f"{subject}\n{body[:4000]}"
+    for cat, rx in SUBJECT_RULES:
+        if rx.search(subject):
+            return cat
+    sentences = [x for x in re.split(r"(?<=[.!?])\s+|\n+", body[:4000]) if x.strip()]
     for cat, rx in RULES:
-        if rx.search(text):
+        if rx.search(subject):
+            return cat
+        for x in sentences:
+            mm = rx.search(x)
+            if not mm:
+                continue
+            if cat == "Rejected" and (re.search(r"\bif\b", x[:mm.start()], re.I) or NO_REPLIES.search(x)):
+                continue
+            if cat in ("Interview", "Screening", "Assessment", "Offer") and IFFY.search(x):
+                continue
             return cat
     return None
 
 
-def classify(m, ai):
-    """m: dict(subject, body, from_name, from_addr). Returns dict(category, company, title, when, needs_reply, summary)."""
+def clear_enough(rule, m) -> bool:
+    """Emails the rules read reliably, so the AI isn't needed: plain rejections, confirmations, withdrawals."""
+    if rule in ("Rejected", "Withdrawn", "Incomplete", "Form request"):
+        return True
+    return rule == "Applied" and not SOFT_NO.search(m["body"][:4000])
+
+
+def load_answers() -> dict:
+    out = {}
+    try:
+        for line in AI_ANSWERS.read_text(encoding="utf-8").splitlines():
+            try:
+                r = json.loads(line)
+                out[(r["id"], r["model"])] = r
+            except (ValueError, KeyError):
+                pass  # a line cut short by a crash
+    except OSError:
+        pass
+    return out
+
+
+def trim_answers():
+    """Forget answers about old emails."""
+    cutoff = (today() - dt.timedelta(days=KEEP_DAYS)).isoformat()
+    rows = load_answers()
+    keep = [r for r in rows.values() if str(r.get("date")) >= cutoff]
+    if len(keep) < len(rows):
+        tmp = AI_ANSWERS.with_suffix(".tmp")
+        tmp.write_text("".join(json.dumps(r) + "\n" for r in keep), encoding="utf-8")
+        tmp.replace(AI_ANSWERS)
+
+
+def ask_ai(m, ai, answers):
+    """The AI's reading of one email: from the saved answers, or asked now and saved at once."""
+    key = (m.get("msgid"), ai.model)
+    if answers is not None and key in answers:
+        return answers[key]["out"]
+    if not ai.enabled:
+        return None
+    out = ai.json(f"From: {m['from_name']} <{m['from_addr']}>\nSubject: {m['subject']}\n\n{m['body'][:5000]}",
+                  AI_SCHEMA, AI_SYSTEM)
+    if out and answers is not None and m.get("msgid"):
+        row = {"id": m["msgid"], "model": ai.model, "date": str(m.get("date") or today()),
+               "out": {k: v for k, v in out.items() if k != "summary"}}
+        answers[key] = row
+        with open(AI_ANSWERS, "a", encoding="utf-8") as f:
+            f.write(json.dumps(row) + "\n")
+    return out
+
+
+def classify(m, ai, answers=None):
+    """m: dict(subject, body, from_name, from_addr). Returns dict(category, company, title, when, needs_reply, ai)."""
     rule = rule_classify(m["subject"], m["body"])
-    res = {"category": rule, "company": "", "title": "", "when": "", "needs_reply": False, "summary": "", "ai": False}
-    if ai and ai.enabled:
-        out = ai.json(f"From: {m['from_name']} <{m['from_addr']}>\nSubject: {m['subject']}\n\n{m['body'][:5000]}",
-                      AI_SCHEMA, AI_SYSTEM)
+    res = {"category": rule, "company": "", "title": "", "when": "", "needs_reply": False, "ai": False}
+    if ai and not clear_enough(rule, m) and getattr(ai, "wanted", ai.enabled):
+        out = ask_ai(m, ai, answers)
         if out:
             cat = out.get("category")
             if not out.get("about_my_job_application") and cat not in ("Recruiter message",):
                 cat = None if cat != "Job alert or marketing" else "Alert"
             if cat in ("Other",):
                 cat = None
-            # Rejections are often worded softly; trust a strong rule hit over the model.
-            if rule == "Rejected" and cat not in ("Offer",):
-                cat = "Rejected"
-            if cat is None and rule in ("Rejected", "Offer"):
+            if cat is None and rule == "Offer":
                 cat = rule
             res.update(category=cat, company=out.get("company") or "", title=out.get("job_title") or "",
-                       when=out.get("interview_time") or "", needs_reply=bool(out.get("needs_reply")),
-                       summary=out.get("summary") or "", ai=True)
+                       when=out.get("interview_time") or "", needs_reply=bool(out.get("needs_reply")), ai=True)
     if not res["company"]:
         res["company"] = guess_company(m)
     return res
@@ -202,50 +274,45 @@ def guess_company(m):
     if not any(a in dom for a in ATS_DOMAINS + ["gmail", "outlook", "yahoo", "icloud", "hotmail"]):
         parts = dom.split(".")
         return parts[-2].title() if len(parts) >= 2 else ""
-    if name and not re.search(r"no.?reply|notification|talent acquisition|careers|recruit|jobs", name, re.I):
-        return ""
+    elif not re.search(r"gmail|outlook|yahoo|icloud|hotmail", dom):
+        # Workday and the like send for many employers: use the sender's name ("Acme Laboratory <...ns2cloud.com>"),
+        # or the part before the @ (acme@myworkday.com), never the service itself
+        clean = re.sub(r"\b(workday|notifications?|careers?|talent( acquisition)?|hiring|recruit\w*|human resources|hr|"
+                       r"team|people (operations|services)|no.?reply|jobs|successfactors|system)\b|[.|,-]+$", " ", name, flags=re.I)
+        clean = re.sub(r"\s+", " ", clean).strip(" -.,@")
+        if clean and "@" not in name and not re.search(r"\b(from|at|via|the)\b", clean, re.I) and len(clean) > 2:
+            return clean if m.get("shared_sender") else ""
+        local = m["from_addr"].split("@")[0]
+        if "myworkday" in dom and re.fullmatch(r"[a-z]{4,}", local):
+            return local.title()
     return ""
 
 
-def match_job(jobs, m, cls):
-    """Find the best tracked job for this email. Returns the job dict or None."""
-    hay_subject = norm(m["subject"])
-    domain = m["from_addr"].split("@")[-1]
-    hay_name = norm(m["from_name"])  # a person's name ("Sam Smith") must not match a company on one word (Smith+Nephew)
-    hay_dom = norm(domain.replace(".", " "))
-    hay_body = norm(m["body"][:3000])
-    guess = norm(cls.get("company"))
-    best, best_score = None, 0
-    for j in jobs:
-        comp = norm(j.get("company"))
-        if not comp:
-            continue
-        sc = 0
-        first = comp.split()[0] if comp.split() else comp
-        if guess and (guess == comp or (len(first) > 3 and first in guess.split()) or comp in guess):
-            sc += 4
-        if re.search(rf"\b{re.escape(comp)}\b", hay_subject):
-            sc += 3
-        compact = comp.replace(" ", "")
-        # sender: the whole company name in the display name, or the company (or its first word) in the domain
-        if re.search(rf"\b{re.escape(comp)}\b", hay_name) or re.search(rf"\b{re.escape(comp)}\b", hay_dom) \
-                or (len(first) > 3 and re.search(rf"\b{re.escape(first)}\b", hay_dom)) \
-                or (len(compact) > 3 and compact in domain):
-            sc += 3
-        if re.search(rf"\b{re.escape(comp)}\b", hay_body):
-            sc += 1
-        if sc == 0:
-            continue
-        title = norm(j.get("title"))
-        if title and (title in hay_subject or title in hay_body or (cls.get("title") and norm(cls["title"]) == title)):
-            sc += 2
-        if j.get("status") in ("Rejected", "Withdrawn", "Declined"):
-            sc -= 1
-        if j.get("applied") == "Yes":
-            sc += 0.5
-        if sc > best_score:
-            best, best_score = j, sc
-    return best if best is not None and best_score >= 3 else None
+# ------------------------------------------------------------------ interview rounds
+FINAL = re.compile(r"\bfinal[- ](round|interview|stage)|last round", re.I)
+NEW_ROUND = re.compile(r"would like to schedule|next round|(second|third|2nd|3rd)[- ](round|interview)|invit(e|ation) (you )?(to|for)", re.I)
+ROUND_LINE = re.compile(r"^(\d{4}-\d\d-\d\d) (Recruiter screen|Interview(?: \d+)?|Final interview|Offer)(?: \(again\))?:", re.M)
+SAME_ROUND_DAYS = 10
+
+
+def round_label(job, cat, m, when_date):
+    """(label, new?) for a screen, interview or offer. Reminders and replies about the same round aren't new."""
+    kind = {"Screening": "Recruiter screen", "Interview": "Interview", "Offer": "Offer"}.get(cat)
+    if not kind:
+        return cat, True
+    if kind == "Interview" and FINAL.search(m["subject"] + "\n" + m["body"][:2000]):
+        kind = "Final interview"
+    past = [(dt.date.fromisoformat(d), label) for d, label in ROUND_LINE.findall(str(job.get("email_log") or ""))]
+    mine = sorted((d, label) for d, label in past if label.split(" ")[0] == kind.split(" ")[0])
+    if mine:
+        last_day, last_label = mine[-1]
+        started = {label: min(d for d, x in mine if x == label) for _, label in mine}
+        fresh = NEW_ROUND.search(m["subject"]) and when_date > started[last_label] + dt.timedelta(days=1)
+        if kind != "Interview" or (abs((when_date - last_day).days) <= SAME_ROUND_DAYS and not fresh):
+            return last_label, False
+        n = max(int((re.search(r"\d+", label) or [1])[0]) for _, label in mine)
+        return f"Interview {n + 1}", True
+    return kind, True
 
 
 # ------------------------------------------------------------------ apply changes
@@ -273,6 +340,17 @@ def apply_update(job, cat, cls, m, when_date):
         na = f"Reply to {m['from_name'] or m['from_addr']}"
     elif cat == "Rejected":
         na = ""
+    elif cat == "Withdrawn":
+        na = ""
+    elif cat == "Incomplete":
+        na = f"Finish the application (email from {when_date:%b} {when_date.day})"
+    elif cat == "Form request" and not job.get("next_action"):
+        na = "Check your email: they asked for a form"
+    elif cat == "Applied" and str(job.get("next_action") or "").startswith("Finish the application"):
+        na = ""
+    label, new_round = round_label(job, cat, m, when_date)
+    if not new_round:
+        na = None  # a reminder: the Next Action is already set (or you've dealt with it)
     if na is not None and na != (job.get("next_action") or ""):
         job["next_action"] = na or None
         if na:
@@ -283,7 +361,9 @@ def apply_update(job, cat, cls, m, when_date):
     last = to_date(job.get("last_update"))
     if not isinstance(last, dt.date) or when_date >= last:
         job["last_update"] = when_date
-    line = f"{when_date:%Y-%m-%d} {cat}: {m['subject'][:90]}"
+    if cat in ("Screening", "Interview", "Offer"):
+        changes.append(f"{label}, {when_date:%b} {when_date.day}" if new_round else f"Same round ({label})")
+    line = f"{when_date:%Y-%m-%d} {label}{'' if new_round else ' (again)'}: {m['subject'][:90]}"
     old = str(job.get("email_log") or "")
     if line not in old:
         job["email_log"] = (line + ("\n" + old if old else ""))[:3000]
@@ -309,7 +389,7 @@ def fetch_headers(im, uids):
     out = {}
     for i in range(0, len(uids), 250):
         chunk = b",".join(uids[i:i + 250])
-        typ, data = im.uid("fetch", chunk, "(BODY.PEEK[HEADER.FIELDS (FROM TO SUBJECT DATE MESSAGE-ID)])")
+        typ, data = im.uid("fetch", chunk, "(BODY.PEEK[HEADER.FIELDS (FROM TO SUBJECT DATE MESSAGE-ID IN-REPLY-TO REFERENCES)])")
         if typ != "OK":
             continue
         for item in data:
@@ -383,61 +463,149 @@ def get_password(addr):
     return keyring.get_password(KEYRING_SERVICE, addr)
 
 
-def process_message(tr, ai, acct, my_addrs, msg_hdr, im, uid, state, results):
-    s = tr.s
+def read_message(s, ai, acct, my_addrs, msg_hdr, im, uid, state, answers, convo=()):
+    """Read one email (no tracker changes). Returns what's needed to apply it later, or None if it isn't
+    about a job. convo: message ids of conversations known to be about a job, so a reply titled just 'Update' is read too."""
     subject = dec(msg_hdr.get("Subject"))
     from_name, from_addr = parseaddr(dec(msg_hdr.get("From")))
     from_addr = from_addr.lower()
     msgid = (msg_hdr.get("Message-ID") or f"{acct}-{uid.decode()}").strip()
     if msgid in state["seen"]:
-        return
+        return None
     try:
         when = parsedate_to_datetime(msg_hdr.get("Date"))
-        when_date = when.astimezone().date() if when.tzinfo else when.date()
+        when = when.astimezone() if when.tzinfo else when
+        when_date, order = when.date(), when.replace(tzinfo=None)
     except Exception:
         when_date = today()
+        order = dt.datetime.combine(when_date, dt.time())
+    m = {"subject": subject, "body": "", "from_name": from_name, "from_addr": from_addr, "msgid": msgid,
+         "date": when_date, "order": order, "acct": acct, "mine": False, "cls": None,
+         "refs": re.findall(r"<[^<>\s]+>", f"{msg_hdr.get('In-Reply-To') or ''} {msg_hdr.get('References') or ''}"),
+         "shared_sender": any(a in from_addr.split("@")[-1] for a in ATS_DOMAINS)}
 
     kw = str(s.get("phone_keyword") or "job").lower()
     if from_addr in my_addrs:
-        if kw and re.search(rf"\b{re.escape(kw)}\b", subject.lower()):
-            full = fetch_body(im, uid)
-            m = {"subject": subject, "body": body_text(full) if full else "", "from_name": "", "from_addr": from_addr}
-            handle_phone_link(tr, ai, m, acct, when_date, results)
         state["seen"][msgid] = str(when_date)
-        return
+        if not (kw and re.search(rf"\b{re.escape(kw)}\b", subject.lower())):
+            return None
+        full = fetch_body(im, uid)
+        m.update(body=body_text(full) if full else "", from_name="", mine=True)
+        return m
 
     is_ats = any(a in from_addr for a in ATS_DOMAINS)
     if ALERT_PATTERNS.search(subject) or ALERT_PATTERNS.search(from_addr):
         if not RULES[1][1].search(subject):  # still let "unfortunately..." through
-            return
-    if not (is_ats or SUBJECT_HINTS.search(subject)):
-        return
+            return None
+    if not (is_ats or SUBJECT_HINTS.search(subject) or any(x in convo for x in m["refs"])):
+        return None
 
     full = fetch_body(im, uid)
     if full is None:
-        return
-    m = {"subject": subject, "body": body_text(full), "from_name": from_name, "from_addr": from_addr}
-    cls = classify(m, ai)
-    cat = cls["category"]
+        return None
+    m["body"] = body_text(full)
+    m["cls"] = classify(m, ai, answers)
     state["seen"][msgid] = str(when_date)
-    if cat in (None, "Alert"):
-        return
+    return None if m["cls"]["category"] in (None, "Alert") else m
+
+
+def match_all(jobs, mails, threads):
+    """Match every email to a job, sharing what's known within a conversation. threads: {message id: job id} from
+    earlier runs. Sets m['match']."""
+    root = {}
+
+    def find(x):
+        root.setdefault(x, x)
+        while root[x] != x:
+            x = root[x]
+        return x
+    for m in mails:
+        for r in m["refs"]:
+            root[find(r)] = find(m["msgid"])
+    by_id = {str(j.get("id")): j for j in jobs}
+    known: dict = {}  # conversation -> ids of the jobs its emails clearly name
+    for mid, jid in threads.items():
+        if mid in root and str(jid) in by_id:
+            known.setdefault(find(mid), set()).add(str(jid))
+    for m in mails:
+        c = m["cls"]
+        m["match"] = email_match.match(jobs, m, c.get("company"), m["date"], c["category"], c.get("title"))
+        if m["match"].job and m["match"].why.startswith(("requisition", "job title", "a very similar")):
+            known.setdefault(find(m["msgid"]), set()).add(str(m["match"].job.get("id")))
+    for m in mails:
+        m["convo"] = find(m["msgid"])
+        x, ids = m["match"], known.get(m["convo"], set())
+        if len(ids) == 1 and not x.why.startswith(("requisition", "job title in the subject")):
+            job = by_id[next(iter(ids))]
+            if x.job is not job:
+                m["match"] = email_match._found(job, "same conversation as another email about it")
+
+
+def apply_message(tr, m, results, threads):
+    """Update the tracker from one email that match_all has matched."""
+    s, cls, cat, x = tr.s, m["cls"], m["cls"]["category"], m["match"]
+    if x.kind == "several" and cat in ("Screening", "Interview", "Assessment", "Offer"):
+        # not a job that already said no; and if you're interviewing for just one of them, it's that one
+        live = [j for j in x.options if j.get("status") not in CLOSED]
+        busy = [j for j in live if j.get("status") in ("Screening", "Interview", "Assessment")]
+        one = live if len(live) == 1 else busy if len(busy) == 1 and not NEW_ROUND.search(m["subject"]) else []
+        if one:
+            x = email_match.Match("job", one[0], "the only one still open" if one is live else
+                                  "the only one there you're interviewing for")
+    acct, when_date, subject = m["acct"], m["date"], m["subject"]
+    frm = f"{m['from_name']} <{m['from_addr']}>"
+    by = "AI" if cls.get("ai") else "rules"
+    link = gmail_link(acct, m["msgid"])
     results["emails"] += 1
-    link = gmail_link(acct, msgid)
-    job = match_job(tr.jobs, m, cls)
-
-    if job is not None:
-        what = apply_update(job, cat, cls, m, when_date)
-        add_log(tr.wb, "Activity Log", [when_date, acct, f"{from_name} <{from_addr}>", subject[:200], cat,
-                                        job.get("id"), job.get("company"), what])
-        record(when_date, acct, f"{from_name} <{from_addr}>", subject, cat, job, what, link)
-        results["updated"] += 1 if ("->" in what or "Next Action" in what) else 0
-        print(f"  #{job.get('id')} {job.get('company')}: {cat}. {what}")
-        return
-
     company = (cls.get("company") or "").strip()
+    fits = "; ".join(f"#{j.get('id')} {j.get('title')}" for j in x.options[:6]) + ("; ..." if len(x.options) > 6 else "")
+    tracked = (x.options[0].get("company") if x.options else "") or company
+
+    def log(job_id, name, what):
+        add_log(tr.wb, "Activity Log", [when_date, acct, frm, subject[:200], cat, job_id, name, what])
+
+    def review(why, name):
+        key = (m.get("convo"), cat)
+        if key in results["asked"]:  # one question per conversation
+            record(when_date, acct, frm, subject, cat, {"company": name},
+                   "Logged (same conversation as one in Needs Review)", link, x.why, by)
+            log(None, name, "Logged (same conversation as one in Needs Review)")
+            return
+        results["asked"].add(key)
+        add_log(tr.wb, "Needs Review", [when_date, acct, frm, subject[:200], cat, name, why, link, None])
+        record(when_date, acct, frm, subject, cat, {"company": name}, f"Needs Review: {why}", link, x.why, by)
+        results["review"] += 1
+
+    if x.kind == "unapplied" and not email_match.is_applied(x.job) and cat not in ("Applied", "Recruiter message", "Incomplete"):
+        j = x.job
+        return review(f"Looks like #{j.get('id')} {j.get('title')}, but that isn't marked Applied. Did you apply to it?",
+                      j.get("company"))
+    if x.job is not None:
+        what = apply_update(x.job, cat, cls, m, when_date)
+        if x.job.get("id") is not None:
+            for mid in [m["msgid"], *m["refs"]]:
+                threads[mid] = [x.job["id"], str(when_date)]
+        log(x.job.get("id"), x.job.get("company"), what)
+        record(when_date, acct, frm, subject, cat, x.job, what, link, x.why, by)
+        results["updated"] += 1 if ("->" in what or "Next Action" in what) else 0
+        print(f"  #{x.job.get('id')} {x.job.get('company')}: {cat}. {what}")
+        return None
+
+    if x.kind == "several":
+        if cat == "Applied":  # they're on the tracker already: a plain confirmation changes nothing
+            what = f"Logged (application received; could be {fits})"
+            log(None, tracked, what)
+            record(when_date, acct, frm, subject, cat, {"company": tracked}, what, link, x.why, by)
+            return None
+        return review(f"Which job? {x.why[:1].upper() + x.why[1:]}: {fits}", tracked)
+
+    title = cls.get("title") or x.stated
+    if cat == "Applied" and x.kind == "other" and (x.options or not title):
+        what = "Logged (application received, but not for a job on your tracker around that date)"
+        log(None, tracked, what)
+        record(when_date, acct, frm, subject, cat, {"company": tracked}, what, link, x.why, by)
+        return None
     if cat == "Applied" and yes(s.get("auto_add")) and company and len(company) < 60:
-        title = cls.get("title") or ""
         if not title:
             tm = re.search(r"(?:for|position:?|role:?)\s+(?:the\s+)?([A-Z][\w/&,\-() ]{3,60}?)(?:\s+(?:position|role|at)\b|[.!\n]|$)",
                            subject + "\n" + m["body"][:800])
@@ -447,19 +615,16 @@ def process_message(tr, ai, acct, my_addrs, msg_hdr, im, uid, state, results):
                       "next_action": "Add link / resume version",
                       "notes": "Auto-added from an application confirmation email.",
                       "email_log": f"{when_date:%Y-%m-%d} Applied: {subject[:90]}"})
-        add_log(tr.wb, "Activity Log", [when_date, acct, f"{from_name} <{from_addr}>", subject[:200], cat,
-                                        job["id"], company, "New job added from confirmation email"])
-        record(when_date, acct, f"{from_name} <{from_addr}>", subject, cat, job,
-               "New job added from confirmation email", link)
+        what = "New job added from confirmation email"
+        log(job["id"], company, what)
+        record(when_date, acct, frm, subject, cat, job, what, link, "", by)
         results["added"] += 1
         print(f"  Added #{job['id']} {company} (from confirmation email)")
-        return
-
-    add_log(tr.wb, "Needs Review", [when_date, acct, f"{from_name} <{from_addr}>", subject[:200], cat,
-                                    company, "Couldn't match this to a job in your tracker.", link, None])
-    record(when_date, acct, f"{from_name} <{from_addr}>", subject, cat, {"company": company},
-           "Needs Review: couldn't match this to a job in your tracker", link)
-    results["review"] += 1
+        return None
+    if x.kind == "other":
+        return review((f"It's about \"{x.stated}\", which isn't" if x.stated else "It doesn't fit any job")
+                      + " on your tracker as applied to by then.", tracked)
+    return review("Couldn't match this to a job in your tracker.", company)
 
 
 def followups(tr, results):
@@ -515,7 +680,30 @@ def finish_preview(results):
     print("  Preview only. Nothing in your tracker or Gmail was changed.")
 
 
+def wait_for_scan():
+    """Take turns with the job scan: both use memory, and both save the workbook."""
+    if lock_running(SCAN_LOCK):
+        print("  A job scan is running. Check Email starts by itself when it's done (or close this window).", flush=True)
+        while lock_running(SCAN_LOCK):
+            time.sleep(5)
+        print("  The scan is done.")
+
+
 def main():
+    if lock_running(EMAIL_LOCK):
+        sys.exit("  Check Email is already running in another window.")
+    EMAIL_LOCK.write_text(str(os.getpid()))
+    try:
+        wait_for_scan()
+        run()
+    finally:
+        try:
+            EMAIL_LOCK.unlink()
+        except OSError:
+            pass
+
+
+def run():
     title = "CHECK EMAIL (PREVIEW)" if PREVIEW else "CHECK EMAIL"
     print("=" * 60 + f"\n  {title:<32}Job Tracker update {__import__('common').APP_VERSION}\n" + "=" * 60)
     if PREVIEW:
@@ -523,13 +711,20 @@ def main():
     accounts = load_accounts()
     if not accounts:
         sys.exit("  No Gmail accounts set up yet. Double-click 'Setup' first.")
-    tr = Tracker()
-    ai = AI(tr.s)
+    s = Tracker().s
+    ai = AI(s)
+    ai.REST = 0.4  # short rests between requests keep the Mac cooler
+    ai.wanted = bool(ai.enabled or yes(s.get("use_ai")))  # answers saved by an earlier run still count
+    answers = load_answers()
     print(f"  AI helper: {'on (' + ai.model + ')' if ai.enabled else 'off - ' + ai.reason}")
     state = load_state()
     state.setdefault("seen", {})
     state.setdefault("last_run", {})
-    results = {"emails": 0, "updated": 0, "added": 0, "review": 0, "followups": 0, "ghosted": 0}
+    threads = state.setdefault("threads", {})  # message id -> [job id, date]: replies follow their conversation
+    convo = set(threads)
+    mails = []
+    results = {"emails": 0, "updated": 0, "added": 0, "review": 0, "followups": 0, "ghosted": 0,
+               "asked": set()}
     my_addrs = {a.lower() for a in accounts}
 
     for acct in accounts:
@@ -539,7 +734,7 @@ def main():
             continue
         last = state["last_run"].get(acct)
         since = (dt.date.fromisoformat(last) - dt.timedelta(days=2)) if last else \
-            today() - dt.timedelta(days=int(num(tr.s.get("lookback_days"), 60)))
+            today() - dt.timedelta(days=int(num(s.get("lookback_days"), 60)))
         print(f"\n  {acct}: checking mail since {since:%b %d}...")
         try:
             im = connect(acct, pw)
@@ -557,10 +752,13 @@ def main():
             print(f"  {len(headers)} emails to scan.")
             for n, (uid, hdr) in enumerate(headers.items(), 1):
                 try:
-                    process_message(tr, ai, acct, my_addrs, hdr, im, uid, state, results)
+                    got = read_message(s, ai, acct, my_addrs, hdr, im, uid, state, answers, convo)
+                    if got:
+                        mails.append(got)
+                        convo |= {got["msgid"], *got["refs"]}
                 except Exception as e:  # one bad email shouldn't stop the run
                     print(f"  (skipped one email: {type(e).__name__})")
-                if ai.enabled and n % 50 == 0:
+                if n % 50 == 0:
                     print(f"  ...{n}/{len(headers)}")
             state["last_run"][acct] = today().isoformat()
         finally:
@@ -569,12 +767,31 @@ def main():
             except Exception:
                 pass
 
+    # Every email is read, so load the tracker now: reading can take minutes, and you may have used the board since
+    tr = Tracker()
+    mails.sort(key=lambda m: m["order"])
+    for m in mails:
+        if m["mine"]:
+            handle_phone_link(tr, ai, m, m["acct"], m["date"], results)
+    mails = [m for m in mails if not m["mine"]]
+    match_all(tr.jobs, mails, {k: v[0] for k, v in threads.items()})
+    for m in mails:
+        try:
+            apply_message(tr, m, results, threads)
+        except Exception as e:  # one bad email shouldn't stop the run
+            print(f"  (skipped one email: {type(e).__name__})")
+    ai_n = sum(1 for m in mails if m["cls"].get("ai"))
+    if ai_n:
+        print(f"\n  Read by the AI: {ai_n}. By the rules alone: {len(mails) - ai_n}.")
+
     followups(tr, results)
     if PREVIEW:
         finish_preview(results)
         return
-    cutoff = (today() - dt.timedelta(days=200)).isoformat()
+    cutoff = (today() - dt.timedelta(days=KEEP_DAYS)).isoformat()
     state["seen"] = {k: v for k, v in state["seen"].items() if v >= cutoff}
+    state["threads"] = {k: v for k, v in threads.items() if v[1] >= cutoff}
+    trim_answers()
     counts = tr.save()
     save_state(state)
     print("\n  " + "-" * 40)

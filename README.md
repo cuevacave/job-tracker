@@ -110,7 +110,7 @@ The rest of Settings (points per perk, office-day scores, weights) has sensible 
 
 **Watchlist tab.** It starts with five example companies from different fields, all paused (Active = No). Turn on the ones you want, delete the rest, and add your own: see [Adding a company](#adding-a-company) and [Starter packs](#starter-packs).
 
-**Better AI fit scores:** in Settings, change **AI model** to `qwen3:8b` if your Mac has 16 GB of memory or more, then run Setup again. It's slower, but noticeably better at judging fit.
+**Better AI fit scores:** in Settings, change **AI model** to `qwen3:8b` if your Mac has 16 GB of memory or more (it needs about 8.5 GB free to start, so more than 16 GB is best if you keep a lot open), then run Setup again. It's slower, but noticeably better at judging fit.
 
 ## Usage
 
@@ -258,12 +258,14 @@ The automatic scan only finds and greys jobs. Adding them (a), recheck (r) and d
 ### Check Email
 
 Double-click **Check Email**. It reads recent emails from the accounts you added in Setup and:
-- **Matches each email to a job** in your tracker (or adds the job if it's a confirmation for one you didn't track).
-- **Updates the Status:** Applied, Screening, Assessment, Interview, Offer, Rejected.
+- **Matches each email to a job** in your tracker, by requisition ID, conversation, job title and application date (or adds the job if it's a confirmation for one you didn't track). If several jobs at a company fit, it asks you on **Needs Review** instead of guessing.
+- **Updates the Status:** Applied, Screening, Assessment, Interview, Offer, Rejected, Withdrawn. Interview rounds are dated in the job's Email History, and reminders don't count as new rounds.
 - **Suggests follow-ups** after 10 days without a reply, and marks **Ghosted** after 30 (both changeable in Settings).
 - **Logs every change** on the **Activity Log** tab, and puts emails it isn't sure about on **Needs Review**, so you can check them and mark **Done? = Yes**.
 
-**Preview first:** when you open Check Email it asks **1 = preview** or **2 = check and update**. A preview goes through your email the same way but saves nothing. It lists every status change, new job, Needs Review item, follow-up and Ghosted mark that a real run would make, and the full list is saved to `app/debug/email_preview.csv`. The first time, it picks the preview for you.
+**Preview first:** when you open Check Email it asks **1 = preview** or **2 = check and update**. A preview goes through your email the same way but saves nothing. It lists every status change, new job, Needs Review item, follow-up and Ghosted mark that a real run would make, and the full list is saved to `app/debug/email_preview.csv`, with the reason each job was picked. The first time, it picks the preview for you.
+
+**Easy on your Mac:** the AI reads only the emails the simple rules can't. It doesn't start unless there's enough free memory, and it stops if your Mac runs low; the rules then finish the job. If you close the window partway, the next run reuses the AI's answers so far. Check Email and the job scan wait for each other.
 
 **Phone tip:** email yourself a job link with "job" in the subject. The next Check Email adds it, or marks it applied if the subject also says "applied".
 
@@ -525,6 +527,7 @@ The version number is shown at the top of Check Jobs, Add Job, Check Email and R
 | "cannot be opened because it is from an unidentified developer" | Right-click the file → **Open** → **Open**. Or run Setup once from Terminal (see [Install](#install)). |
 | The tracker file disappeared from Finder | In Terminal: `chflags nohidden ~/Documents/"Job Tracker"/Job_Tracker.xlsx` (adjust the path to your folder). |
 | "The tracker is open in Excel" | Save and close it (Cmd+S, then Cmd+W), then press Enter. |
+| AI is off: "not enough free memory" | Close some apps or browser windows, or switch Settings → AI model to `qwen3:4b` and run Setup. Everything still works without AI. |
 | AI is off, or "took over 75 seconds" | Open the Ollama app once, run Setup again, or switch Settings → AI model to `qwen3:4b` (faster). Everything still works without AI, just less accurately. |
 | Add Job saved the wrong title or company | Type fixes at the review prompt (`title=…`, `company=…`), or copy the posting page and type `c`. |
 | Check Jobs: "sent a web page instead of job data" | The site was down or busy (e.g. a Workday outage). Try again in a few hours. |

@@ -22,7 +22,7 @@ Gmail ──Check Email──> status updates, Activity Log, Needs Review       
 - **`perks.py`** finds perks, office days and the application deadline in the description.
 - **`reqcheck.py`** finds years of experience, degree fields and required skills.
 - **`geo.py`** places locations (Home / Area / Region / Remote / Elsewhere, using `places.json`).
-- **`scoring.py`** computes Fit and Priority. The optional local AI (Ollama, `common.AI`) helps with fit and extraction, and everything works without it.
+- **`scoring.py`** computes Fit and Priority. The optional local AI (Ollama, `common.AI`) helps with fit and extraction, and everything works without it. `common.AI` has a memory guard: it loads the model only if it fits with 2.5 GB to spare (`mac_memory`), unloads it when macOS runs short, and unloads it at the end.
 - **`apply.py`** is the one apply order used everywhere: My list, the To Apply tab, New Matches' "My order", and jobs.csv's Apply Rank. Short-window jobs without a resume come first (deadline at most "Watch: short window (days)" after posting, soonest first), then starred jobs (★ in Notes).
 
 ## The scans
@@ -60,7 +60,10 @@ Gmail ──Check Email──> status updates, Activity Log, Needs Review       
 ## Check Email
 - `Check Email.command` → `check_email.py`. Gmail accounts are listed in `app/accounts.json`, with app passwords in the macOS Keychain (`setup_accounts.py`, run by Setup).
 - It reads mail over IMAP, **read-only** (`readonly=True`, `BODY.PEEK`), and filters to job-related mail (ATS domains, subject hints, minus alerts).
-- It classifies each email by regex rules, plus Ollama if available, then matches it to a tracked job (`match_job`).
+- It classifies each email by regex rules, plus Ollama for the unclear ones (`clear_enough`). AI answers are kept in `email_ai.jsonl` as it goes (no email text), so a stopped run or a real run after a preview doesn't ask again.
+- `email_match.py` picks the job: requisition ID, then conversation (`match_all`), then company plus title, then dates. It returns "several" rather than guess. Every email is read before the workbook is loaded and changed.
+- Rounds (`round_label`) are dated lines in Email History: Recruiter screen, Interview, Interview 2, Final interview, Offer. Reminders are marked "(again)".
+- It holds `check_email.lock` while running and waits for `auto_scan.lock`; a scan waits for it too.
 - It moves Status forward only, sets Next Action and Contact, appends to Email History, and logs to the Activity Log. Unmatched emails go to Needs Review.
 - Confirmation emails for untracked jobs can add the job. A link you email yourself with "job" in the subject adds that job.
 - It also flags follow-ups and marks Ghosted after the days set in Settings. Seen message IDs and the last run per account are kept in `app/state.json`.
@@ -68,6 +71,7 @@ Gmail ──Check Email──> status updates, Activity Log, Needs Review       
 ## State files (all in `app/`, all gitignored)
 | File | Owner | What |
 |---|---|---|
+| `email_ai.jsonl` | check_email | The AI's reading of each email (no email text), kept 200 days |
 | `state.json` | common / check_email / linkcheck | Check Email seen IDs and last runs, link-check answers, misc |
 | `watch_state.json` | watcher | per-company last checked, seen postings, tries today |
 | `desc_cache.json` | watcher | fetched posting descriptions |

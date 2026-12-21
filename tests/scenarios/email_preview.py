@@ -4,7 +4,7 @@ personal name ("Sam Smith") doesn't match a company on one word (Smith+Nephew)."
 import sys, os, json, csv, hashlib, types, datetime as dt
 from email.message import EmailMessage
 APP = sys.argv[1]; sys.path.insert(0, APP); os.chdir(APP)
-import common, check_email as ce
+import common, check_email as ce, email_match
 
 ok = True
 def check(label, got, want):
@@ -74,14 +74,15 @@ check("real run saves state.json", bool(json.loads(common.STATE_PATH.read_text()
 
 # a person's name must not match a company on one word
 jobs = [{"company": "Smith+Nephew", "title": "R&D Engineer", "status": "Applied", "applied": "Yes"}]
+match_job = lambda jobs, m, cls: email_match.match(jobs, m, cls["company"], dt.date.today(), "Interview").job
 cls = {"company": ""}
 person = {"subject": "Quick question", "body": "Are you free to talk this week?", "from_name": "Sam Smith",
           "from_addr": "sam.smith@gmail.com"}
-check("'Sam Smith' doesn't match Smith+Nephew", ce.match_job(jobs, person, cls), None)
+check("'Sam Smith' doesn't match Smith+Nephew", match_job(jobs, person, cls), None)
 company = dict(person, from_name="Smith+Nephew Careers", from_addr="careers@smith-nephew.com")
-check("'Smith+Nephew Careers' still matches", (ce.match_job(jobs, company, cls) or {}).get("company"), "Smith+Nephew")
+check("'Smith+Nephew Careers' still matches", (match_job(jobs, company, cls) or {}).get("company"), "Smith+Nephew")
 domain = dict(person, from_name="Recruiting Team", from_addr="jobs@smith-nephew.com")
-check("a smith-nephew.com address still matches", (ce.match_job(jobs, domain, cls) or {}).get("company"), "Smith+Nephew")
+check("a smith-nephew.com address still matches", (match_job(jobs, domain, cls) or {}).get("company"), "Smith+Nephew")
 
 print("ALL PASS" if ok else "SOME FAILED")
 sys.exit(0 if ok else 1)

@@ -30,6 +30,7 @@ APP = Path(__file__).resolve().parent
 ROOT = APP.parent
 STATE = APP / "auto_scan.json"
 LOCK = APP / "auto_scan.lock"
+EMAIL_LOCK = APP / "check_email.lock"  # Check Email is running: take turns (memory, and both save the workbook)
 LOG = APP / "debug" / "auto_scan.log"
 FALLBACK_LOG = Path.home() / "Library" / "Logs" / "JobTracker-autoscan.log"
 KEEP_LINES = 3000
@@ -148,6 +149,8 @@ def catchup_main():
 
     if lock_held():
         return stop("a scan was already running", "A scan was already running; press Catch up again when it's done.")
+    if lock_held(EMAIL_LOCK):
+        return stop("Check Email was running", "Check Email is running; press Catch up again when it's done.")
     if excel_open():
         return stop("the tracker was open in Excel", "Close the tracker in Excel, then press Catch up again.")
     if not online():
@@ -288,9 +291,9 @@ def excel_open() -> bool:
     return any(ROOT.glob("~$Job_Tracker*.xlsx"))
 
 
-def lock_held() -> bool:
+def lock_held(lock: Path = None) -> bool:
     try:
-        pid = int(LOCK.read_text().strip())
+        pid = int((lock or LOCK).read_text().strip())
         os.kill(pid, 0)  # still running?
         return True
     except (OSError, ValueError):
@@ -428,6 +431,11 @@ def main():
     resume = st.get("partial") == today and not now  # finish the companies an earlier run today couldn't read
     if lock_held():
         return  # a scan is still running
+    if lock_held(EMAIL_LOCK):
+        log("Check Email is running; the scan waits its turn and tries again at :30.")
+        if now:
+            notify("Check Email is running, so the scan didn't start. Run it again when Check Email is done.")
+        return
     if excel_open():
         if st.get("excel_warned") != today:
             log("The tracker is open in Excel; skipped. Trying again in an hour.")

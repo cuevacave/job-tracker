@@ -96,6 +96,16 @@ def test_check_email_preview(fresh_app):
     assert "ALL PASS" in run("email_preview.py", fresh_app)
 
 
+def test_email_matching(fresh_app):
+    """Emails go to the right job, or ask; email types and dated rounds; the AI only reads unclear emails, once each."""
+    assert "ALL PASS" in run("email_matching.py", fresh_app)
+
+
+def test_ai_guard(fresh_app):
+    """The AI isn't loaded without room in memory and stops when the Mac runs short; Check Email and scans take turns."""
+    assert "ALL PASS" in run("ai_guard.py", fresh_app)
+
+
 @pytest.mark.parametrize("script", ["site_check.py", "coverage_check.py"])
 def test_check_tools_start(fresh_app, script):
     """Site Check and Coverage Check still start (they import watcher and common). A company name that isn't on the
