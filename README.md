@@ -258,7 +258,7 @@ The automatic scan only finds and greys jobs. Adding them (a), recheck (r) and d
 ### Check Email
 
 Double-click **Check Email**. It reads recent emails from the accounts you added in Setup and:
-- **Matches each email to a job** in your tracker, by requisition ID, conversation, job title and application date (or adds the job if it's a confirmation for one you didn't track). If several jobs at a company fit, it asks you on **Needs Review** instead of guessing.
+- **Matches each email to a job** in your tracker, by requisition ID, conversation, job title and application date (or adds the job if it's a confirmation for one you didn't track). It never picks a job whose requisition ID differs from the one the email names, or a posting that went up after the email arrived. If several jobs at a company fit, it asks you on **Needs Review** instead of guessing.
 - **Updates the Status:** Applied, Screening, Assessment, Interview, Offer, Rejected, Withdrawn. Interview rounds are dated in the job's Email History, and reminders don't count as new rounds.
 - **Suggests follow-ups** after 10 days without a reply, and marks **Ghosted** after 30 (both changeable in Settings).
 - **Logs every change** on the **Activity Log** tab, and puts emails it isn't sure about on **Needs Review**.
@@ -266,6 +266,8 @@ Double-click **Check Email**. It reads recent emails from the accounts you added
 - **Lets you check what it did by itself.** The same tab lists the emails it matched on its own in the last 30 days, each subject next to the job it picked and why. If one went to the wrong job, press **Wrong job?** and pick the right one: Save moves the update there and puts the wrong job back as it was. The tab also says how often the right job was among its guesses, and how many of its own matches you've corrected.
 
 **Preview first:** when you open Check Email it asks **1 = preview** or **2 = check and update**. A preview goes through your email the same way but saves nothing. It lists every status change, new job, Needs Review item, follow-up and Ghosted mark that a real run would make, and the full list is saved to `app/debug/email_preview.csv`, with the reason each job was picked. The first time, it picks the preview for you.
+
+**Applications from before the tracker:** the first run reads back 60 days. If you applied to jobs earlier, choose **3 = look further back, once** and type a start date (like 2026-08-01). It offers a preview first, then reads the older mail it hasn't read yet. Confirmation emails add those applications to your tracker, with the date and requisition ID, and later emails about them follow. Emails still waiting on the **Emails** tab get the added jobs as new guesses. After that, Check Email goes back to reading only new mail.
 
 **Easy on your Mac:** the AI reads only the emails the simple rules can't. It doesn't start unless there's enough free memory, and it stops if your Mac runs low; the rules then finish the job. If you close the window partway, the next run reuses the AI's answers so far. Check Email and the job scan wait for each other.
 

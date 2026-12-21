@@ -28,6 +28,30 @@ KEYRING_SERVICE = "JobTracker-Gmail"
 # Preview (--preview or --dry-run): runs every step as usual but saves nothing (no tracker, no state), and lists
 # what a real run would change in app/debug/email_preview.csv. Gmail is read-only either way.
 PREVIEW = any(a in ("--preview", "--dry-run") for a in sys.argv[1:])
+
+
+def since_arg(argv):
+    """--since DATE: look back to that date once (2026-08-01, 8/1, 8/1/2026 or Aug 1), for applications from before
+    the tracker. Emails already read are skipped as usual."""
+    if "--since" not in argv or argv.index("--since") + 1 >= len(argv):
+        return None
+    v = argv[argv.index("--since") + 1].strip()
+    t = dt.date.today()
+    for fmt in ("%Y-%m-%d", "%m/%d/%Y", "%m/%d/%y", "%b %d %Y", "%B %d %Y"):
+        try:
+            return dt.datetime.strptime(v.replace(",", ""), fmt).date()
+        except ValueError:
+            pass
+    for fmt in ("%m/%d", "%b %d", "%B %d"):
+        try:
+            d = dt.datetime.strptime(v.replace(",", "") + f" {t.year}", fmt + " %Y").date()
+            return d if d <= t else d.replace(year=t.year - 1)
+        except ValueError:
+            pass
+    sys.exit(f"  Couldn't read the date '{v}'. Try it like 2026-08-01.")
+
+
+SINCE = since_arg(sys.argv[1:])
 PREVIEW_CSV = Path(__file__).resolve().parent / "debug" / "email_preview.csv"
 PREVIEW_COLS = ["Date", "Account", "From", "Subject", "Category", "Job ID", "Company", "Title", "What would change",
                 "Gmail link", "Why this job", "Read by"]
@@ -622,10 +646,13 @@ def apply_message(tr, m, results, threads):
             tm = re.search(r"(?:for|position:?|role:?)\s+(?:the\s+)?([A-Z][\w/&,\-() ]{3,60}?)(?:\s+(?:position|role|at)\b|[.!\n]|$)",
                            subject + "\n" + m["body"][:800])
             title = tm.group(1).strip() if tm else ""
+        ref = email_match.REF_IN_EMAIL.search(re.sub(r"https?://\S+", " ", subject + "\n" + m["body"][:6000]))
+        ref = re.sub(r"(?i)^(?:requisition|req\.?|job)\s*(?:id|#|number|no\.?)\s*[:#]?\s*", "", ref.group(0)) if ref else ""
         job = tr.add({"company": company, "title": title or None, "applied": "Yes", "status": "Applied",
                       "date_applied": when_date, "last_update": when_date, "source": "Email",
                       "next_action": "Add link / resume version",
-                      "notes": "Auto-added from an application confirmation email.",
+                      "description": f"Job ID: {ref}" if ref else None,
+                      "notes": "Auto-added from an application confirmation email." + (f" Requisition {ref}." if ref else ""),
                       "email_log": f"{when_date:%Y-%m-%d} Applied: {subject[:90]}"})
         what = "New job added from confirmation email"
         log(job["id"], company, what)
@@ -747,6 +774,8 @@ def run():
         last = state["last_run"].get(acct)
         since = (dt.date.fromisoformat(last) - dt.timedelta(days=2)) if last else \
             today() - dt.timedelta(days=int(num(s.get("lookback_days"), 60)))
+        if SINCE:  # looking further back once: emails already read are skipped
+            since = min(since, SINCE)
         print(f"\n  {acct}: checking mail since {since:%b %d}...")
         try:
             im = connect(acct, pw)
@@ -808,6 +837,7 @@ def run():
     state["seen"] = {k: v for k, v in state["seen"].items() if v >= cutoff}
     state["threads"] = {k: v for k, v in threads.items() if v[1] >= cutoff}
     trim_answers()
+    regues = email_review.refresh(board, tr.jobs)
     email_review.merge_save(board)
     counts = tr.save()
     save_state(state)
@@ -818,6 +848,8 @@ def run():
     print(f"  Follow-ups suggested: {results['followups']}")
     print(f"  Marked ghosted:       {results['ghosted']}")
     ask = len(email_review.waiting(board))
+    if regues:
+        print(f"  New guesses for {regues} email(s) waiting on My Job Board > Emails (from jobs added since).")
     print(f"  Needs your review:    {results['review']}" + (f"  ({ask} waiting: open My Job Board > Emails and pick the job)" if ask else ""))
     print(f"\n  To Apply: {counts['To Apply']}   Applied: {counts['Applied']}   Closed: {counts['Closed']}")
 

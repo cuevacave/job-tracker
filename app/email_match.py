@@ -169,6 +169,35 @@ def email_ids(m) -> set:
     return {i.lstrip("0") for i in re.findall(r"\d{5,}", text)}
 
 
+REF_IN_EMAIL = re.compile(r"\b[A-Z]{1,4}-?\d{5,}\b|(?:requisition|req\.?|job)\s*(?:id|#|number|no\.?)\s*[:#]?\s*[A-Z]{0,4}-?(\d{4,})",
+                          re.I)
+
+
+def stated_refs(m) -> set:
+    """Requisition IDs the email states (J-00352532, R12345, "Job ID: 12345"), as digits."""
+    text = re.sub(r"https?://\S+", " ", f"{m.get('subject')}\n{str(m.get('body') or '')[:6000]}")
+    out = set()
+    for x in REF_IN_EMAIL.finditer(text):
+        d = re.sub(r"\D", "", x.group(0)).lstrip("0")
+        if len(d) >= 4:
+            out.add(d)
+    return out
+
+
+def ruled_out(j, refs, when) -> bool:
+    """Can't be the job the email is about: the email names a requisition ID and this job's is another one, or the
+    job was posted after the email arrived (3 days of slack: posting dates are often approximate)."""
+    if refs:
+        ref = job_ref(j.get("link"), j.get("description"))
+        d = re.sub(r"\D", "", ref or "").lstrip("0")
+        if d and d not in refs:
+            return True
+    p = to_date(j.get("posted"))
+    p = p.date() if isinstance(p, dt.datetime) else p
+    w = when.date() if isinstance(when, dt.datetime) else when
+    return isinstance(p, dt.date) and isinstance(w, dt.date) and p > w + dt.timedelta(days=3)
+
+
 # ------------------------------------------------------------------ the match
 class Match:
     """kind: 'job' (found), 'unapplied' (found, but it isn't marked Applied), 'several' (options), 'other' (the
@@ -223,6 +252,8 @@ def _found(job, why):
 def match(jobs, m, guess="", when=None, cat=None, title="") -> Match:
     """m: subject, body, from_name, from_addr, shared_sender. guess / title: the company and job title already read
     from the email, if any."""
+    refs = stated_refs(m)
+    jobs = [j for j in jobs if not ruled_out(j, refs, when)]
     scored = [(company_score(j.get("company"), m, guess), j) for j in jobs]
     ids = email_ids(m)
     if ids:

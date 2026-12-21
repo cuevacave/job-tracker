@@ -108,6 +108,12 @@ def test_email_board(fresh_app):
     assert "ALL PASS" in run("email_board.py", fresh_app, "ui")
 
 
+def test_email_lookback(fresh_app):
+    """Check Email's one-time look further back: older confirmations add those applications, never onto a same-title
+    posting with another requisition ID or posted later; waiting emails get them as guesses."""
+    assert "ALL PASS" in run("email_lookback.py", fresh_app)
+
+
 def test_ai_guard(fresh_app):
     """The AI isn't loaded without room in memory and stops when the Mac runs short; Check Email and scans take turns."""
     assert "ALL PASS" in run("ai_guard.py", fresh_app)

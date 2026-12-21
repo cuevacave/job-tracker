@@ -183,6 +183,28 @@ def trim(d, today=None):
                   if (it["kind"] == "ask" and it.get("answer") is None) or not it.get("saved") or it["date"] >= cutoff}
 
 
+def refresh(d, jobs) -> int:
+    """Match the emails still waiting again, against the tracker as it is now (jobs added since, from older
+    confirmation emails, show up as guesses). Never answers for you. Returns how many got new guesses."""
+    import email_match
+    n = 0
+    for it in waiting(d):
+        m = {"subject": it["subject"], "body": it["snippet"], "from_name": it["from_name"],
+             "from_addr": it["from_addr"], "shared_sender": it.get("shared")}
+        when = dt.date.fromisoformat(str(it["date"])[:10])
+        x = email_match.match(jobs, m, it.get("company") or "", when, it["cat"])
+        found = ([x.job] if x.job is not None else []) + [j for j in x.options if j is not x.job]
+        ids = [str(j.get("id")) for j in found if j.get("id") is not None][:12]
+        new = [j for j in found if str(j.get("id")) not in it.get("options", [])]
+        if new:  # only when it learned something: the snippet is shorter than the email it first read
+            old = [i for i in it.get("options", []) if i not in ids]
+            it["options"], it["hints"] = (ids + old)[:12], hints(m, found)
+            it["why"] = "New guesses from jobs added since: " + "; ".join(
+                f"#{j.get('id')} {j.get('title')}" for j in new[:6])
+            n += 1
+    return n
+
+
 def merge_save(d):
     """Save Check Email's additions without losing answers you gave on the board while it ran."""
     fresh = load()
