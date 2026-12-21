@@ -108,6 +108,7 @@ function pend(st) {
       ? "Tracker is open in Excel"
       : "Everything is saved";
   $("#save").disabled = !st.pending;
+  if (st.emails != null) $("#etab").innerHTML = st.emails ? `Emails <b class="cnt">${st.emails}</b>` : "Emails";
 }
 function cover(on, t, p) {
   $("#cover").classList.toggle("on", on);
@@ -169,6 +170,7 @@ async function load() {
   msg("");
   setHelp();
   if (tab === "list") return loadList();
+  if (tab === "emails") return loadEmails();
   if (tab === "settings") {
     $("#filters").innerHTML = "";
     $("#nudge").innerHTML = "";
@@ -759,7 +761,9 @@ document.addEventListener("keydown", (e) => {
 const HELP0 = $("#help").innerHTML;
 function setHelp() {
   $("#help").innerHTML =
-    tab === "list"
+    tab === "emails"
+      ? "Check Email puts an email here when it can't tell which of your jobs it's about. Pick the job (its best guesses first; the list has every application), or <b>Not about a job I track</b>. Your answer updates that job when you press <b>Save</b>, and it's remembered: later emails in the same conversation, or from the same recruiter, go to that job by themselves.<br><b>Matched automatically</b> shows what it did by itself in the last 30 days. If one went to the wrong job, press <b>Wrong job?</b>: Save moves the update to the right one."
+      : tab === "list"
       ? "My list is the To Apply tab of your tracker. <b>Sort</b>: the apply order (short-window jobs without a resume first, soonest deadline on top; then top picks (&#9733;); then Fit, then freshest: the same as jobs.csv's Apply Rank, what the Resume Builder goes by), referrals first, last added, fewest years, or due soonest (upcoming deadlines first). A red <b>Closes</b> date = 3 or fewer days left. <b>Group</b> filters to Referral, Top or Other companies. <b>Top pick</b> moves a job to the top; <b>Applied</b> moves it to Applied; <b>Not interested</b> or <b>Job closed / expired</b> takes it off (to the Closed tab); <b>Open posting</b> opens the job's page; <b>Copy posting</b> copies the full posting to paste into ChatGPT or Claude. <b>N/P</b> next/previous 5.<br>Changes go into the workbook when you press <b>Save</b> or <b>Done</b>."
       : HELP0;
 }
@@ -1016,3 +1020,101 @@ api("/api/settings").then((s) => {
   ints = s.ints || [];
   load();
 });
+
+// ------------------------------------------------------------------ Emails: which job is this email about?
+let edata = null,
+  eopen = null; // the matched email whose "Wrong job?" picker is open
+const jobLabel = (j) =>
+  `#${j.id} ${j.title}${j.status ? " · " + j.status : ""}${j.applied ? " · applied " + j.applied.slice(5) : ""}`;
+function picker(it) {
+  const opts =
+    it.kind === "auto" ? it.company_jobs.filter((j) => !it.job || j.id !== it.job.id).slice(0, 4) : it.options;
+  const seen = new Set(opts.map((j) => j.id));
+  if (it.kind === "auto" && it.job) seen.add(it.job.id);
+  const btn = opts
+    .map((j) => `<button class="add" data-pick="${esc(j.id)}" title="${esc(j.location || "")}">${esc(jobLabel(j))}</button>`)
+    .join("");
+  const same = it.company_jobs.filter((j) => !seen.has(j.id));
+  const near = new Set(same.map((j) => j.id));
+  const rest = edata.all_jobs.filter((j) => !seen.has(j.id) && !near.has(j.id));
+  const o = (j, co) => `<option value="${esc(j.id)}">${esc((co ? j.company + ": " : "") + jobLabel(j))}</option>`;
+  return `<div class="btns">${btn}<select data-sel><option value="">${btn ? "Another job..." : "Pick the job..."}</option>${
+    same.length ? `<optgroup label="${esc(it.company || "This company")}">${same.map((j) => o(j)).join("")}</optgroup>` : ""
+  }<optgroup label="All your applications">${rest.map((j) => o(j, true)).join("")}</optgroup></select><button data-pick="none">Not about a job I track</button>${
+    it.link ? `<a class="lnk" href="${esc(it.link)}" target="_blank" rel="noopener">Open in Gmail &#8599;</a>` : ""
+  }</div>`;
+}
+function picked(it) {
+  const what = it.answer === "none" ? "not about a job you track" : it.picked ? jobLabel(it.picked) : "#" + it.answer;
+  return `<div class="picked">You picked: <b>${esc(what)}</b>${it.saved ? " (saved)" : ` <button class="act" data-undo="1">Undo</button>`}</div>`;
+}
+function emailHead(it) {
+  return `<div class="top"><span class="co">${esc(it.company || it.from_name || it.from_addr)}</span><span class="g">${esc(it.cat)}</span><span class="sub">${esc(it.date)}</span></div><div class="ti">${esc(it.subject)}</div><div class="sub">From ${esc(it.from_name)} &lt;${esc(it.from_addr)}&gt;</div>${
+    it.snippet ? `<p class="snip">${esc(it.snippet)}</p>` : ""
+  }`;
+}
+function emailCard(it) {
+  return `<div class="card em" data-id="${esc(it.id)}">${emailHead(it)}${
+    it.answer != null ? picked(it) : `<div class="why">${esc(it.why)}</div>${picker(it)}`
+  }</div>`;
+}
+function autoCard(it) {
+  const open = eopen === it.id;
+  return `<div class="card em auto" data-id="${esc(it.id)}"><div class="arow"><span class="sub">${esc(it.date)}</span><span class="asub">${esc(it.subject)}</span><span class="arr">&rarr;</span><b>${esc(it.job ? it.job.company + " " + jobLabel(it.job) : "?")}</b><span class="sub">(${esc(it.why)})</span>${
+    it.answer == null ? `<button class="act" data-wrong="1">${open ? "Close" : "Wrong job?"}</button>` : ""
+  }</div><div class="sub">${esc(it.what || "")}</div>${
+    it.answer != null ? picked(it) : open ? `${emailHead(it)}<div class="why">Which job is it really about?</div>${picker(it)}` : ""
+  }</div>`;
+}
+async function loadEmails() {
+  data = null;
+  $("#filters").innerHTML = "";
+  $("#nudge").innerHTML = "";
+  $("#nav").innerHTML = "";
+  const d = await api("/api/emails");
+  if (tab !== "emails") return;
+  if (d.error) return msg(d.error);
+  edata = d;
+  pend(d);
+  renderEmails();
+}
+function renderEmails() {
+  const d = edata,
+    st = d.stats;
+  const how = [
+    st.asked ? `For the ${st.asked} email(s) it asked about, the right job was one of its guesses ${st.among} time(s).` : "",
+    st.matched ? `You've corrected ${st.auto_fixed} of the ${st.matched} it matched by itself.` : "",
+  ].filter(Boolean).join(" ");
+  const L = $("#list");
+  L.innerHTML = `<h2 class="eh">Which job is this? <span class="sub">${d.ask.filter((x) => x.answer == null).length} waiting</span></h2>${
+    d.ask.length
+      ? d.ask.map(emailCard).join("")
+      : `<p class="help">Nothing to answer. Emails Check Email can't place come here after each run (option 2 in Check Email).</p>`
+  }<h2 class="eh">Matched automatically <span class="sub">last 30 days</span></h2>${
+    how ? `<p class="sub" id="estats">${how}</p>` : ""
+  }${d.auto.length ? d.auto.map(autoCard).join("") : `<p class="help">None yet.</p>`}`;
+}
+async function emailAnswer(id, job) {
+  const st = await api("/api/email-answer", { id, job });
+  if (st.error) return msg(st.error);
+  pend(st);
+  eopen = null;
+  await loadEmails();
+}
+$("#list").addEventListener("click", (e) => {
+  if (tab !== "emails") return;
+  const card = e.target.closest(".em");
+  if (!card) return;
+  const id = card.dataset.id;
+  if (e.target.dataset.pick) emailAnswer(id, e.target.dataset.pick);
+  else if (e.target.dataset.undo) emailAnswer(id, null);
+  else if (e.target.dataset.wrong) {
+    eopen = eopen === id ? null : id;
+    renderEmails();
+  }
+});
+$("#list").addEventListener("change", (e) => {
+  if (tab === "emails" && e.target.matches("[data-sel]") && e.target.value)
+    emailAnswer(e.target.closest(".em").dataset.id, e.target.value);
+});
+api("/api/status").then(pend);

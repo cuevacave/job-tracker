@@ -8,7 +8,7 @@ It also hands a ranked job list (jobs.csv) to a separate Resume Builder app.
 - `app/watcher.py`: Check Jobs, which scans Watchlist companies' job sites (one fetcher per site system) into New Matches
 - `app/review.py` + `app/web/`: My Job Board, served on 127.0.0.1
 - `app/auto_scan.py`: the daily automatic scan (launchd) and Catch up
-- `app/check_email.py`: Check Email (Gmail over IMAP, read-only); `email_match.py` picks which job an email is about
+- `app/check_email.py`: Check Email (Gmail over IMAP, read-only); `email_match.py` picks which job an email is about; `email_review.py` holds the board's Emails tab and learns from your answers
 - `app/add_job.py`, `extract.py`, `perks.py`, `reqcheck.py`, `scoring.py`, `apply.py`, `linkcheck.py`, `geo.py`, `sheets.py`: adding, reading, scoring and ordering jobs
 - `*.command`: the double-click launchers. `tests/`: pytest, including headless-browser board scenarios.
 

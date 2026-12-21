@@ -677,3 +677,56 @@ a {
     color: #ff8a80;
   }
 }
+
+/* Emails tab */
+.cnt {
+  background: var(--no);
+  color: #fff;
+  border-radius: 9px;
+  padding: 0 6px;
+  font-size: 12px;
+}
+.eh {
+  font-size: 17px;
+  margin: 18px 0 10px;
+}
+.em .snip {
+  color: var(--mut);
+  font-size: 13px;
+  margin: 8px 0 4px;
+  max-height: 5.4em;
+  overflow: auto;
+}
+.em .why {
+  font-size: 13px;
+  margin-top: 6px;
+}
+.em select {
+  font: inherit;
+  padding: 5px 8px;
+  border-radius: 7px;
+  border: 1px solid var(--line);
+  background: var(--card);
+  color: var(--fg);
+  max-width: 420px;
+}
+.em .picked {
+  margin-top: 10px;
+  color: var(--ok);
+}
+.em.auto {
+  padding: 8px 14px;
+  margin-bottom: 8px;
+}
+.arow {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  flex-wrap: wrap;
+}
+.asub {
+  font-weight: 600;
+}
+.arr {
+  color: var(--mut);
+}

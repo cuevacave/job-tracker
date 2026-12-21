@@ -63,6 +63,7 @@ Gmail ──Check Email──> status updates, Activity Log, Needs Review       
 - It classifies each email by regex rules, plus Ollama for the unclear ones (`clear_enough`). AI answers are kept in `email_ai.jsonl` as it goes (no email text), so a stopped run or a real run after a preview doesn't ask again.
 - `email_match.py` picks the job: requisition ID, then conversation (`match_all`), then company plus title, then dates. It returns "several" rather than guess. Every email is read before the workbook is loaded and changed.
 - Rounds (`round_label`) are dated lines in Email History: Recruiter screen, Interview, Interview 2, Final interview, Offer. Reminders are marked "(again)".
+- `email_review.py` keeps the board's Emails tab (`email_review.json`): the emails it asked about and the ones it matched by itself (a 600-character excerpt each, never the whole email), your answers, and what it learned from them (conversation and recruiter address to job, the address for 120 days). `review.py` serves it (`/api/emails`, `/api/email-answer`); answers are pending decisions until Save, when `email_review.apply` updates the job, or moves a wrong match back and onto the right job.
 - It holds `check_email.lock` while running and waits for `auto_scan.lock`; a scan waits for it too.
 - It moves Status forward only, sets Next Action and Contact, appends to Email History, and logs to the Activity Log. Unmatched emails go to Needs Review.
 - Confirmation emails for untracked jobs can add the job. A link you email yourself with "job" in the subject adds that job.
@@ -71,6 +72,7 @@ Gmail ──Check Email──> status updates, Activity Log, Needs Review       
 ## State files (all in `app/`, all gitignored)
 | File | Owner | What |
 |---|---|---|
+| `email_review.json` | check_email / review | The Emails tab: emails it asked about or matched (subject, sender, a short excerpt), your answers, what it learned; kept 60 days after saving |
 | `email_ai.jsonl` | check_email | The AI's reading of each email (no email text), kept 200 days |
 | `state.json` | common / check_email / linkcheck | Check Email seen IDs and last runs, link-check answers, misc |
 | `watch_state.json` | watcher | per-company last checked, seen postings, tries today |

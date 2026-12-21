@@ -16,6 +16,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 import email_match
+import email_review
 import perks
 import scoring
 from common import (ACCOUNTS_PATH, AI, CLOSED, EMAIL_LOCK, SCAN_LOCK, Tracker, add_log, load_state, lock_running, num,
@@ -509,9 +510,9 @@ def read_message(s, ai, acct, my_addrs, msg_hdr, im, uid, state, answers, convo=
     return None if m["cls"]["category"] in (None, "Alert") else m
 
 
-def match_all(jobs, mails, threads):
+def match_all(jobs, mails, threads, senders=None):
     """Match every email to a job, sharing what's known within a conversation. threads: {message id: job id} from
-    earlier runs. Sets m['match']."""
+    earlier runs and your answers; senders: {recruiter's address: job id} from your answers. Sets m['match']."""
     root = {}
 
     def find(x):
@@ -539,6 +540,10 @@ def match_all(jobs, mails, threads):
             job = by_id[next(iter(ids))]
             if x.job is not job:
                 m["match"] = email_match._found(job, "same conversation as another email about it")
+        elif (senders or {}).get(m["from_addr"]) in by_id and not x.why.startswith(("requisition", "job title")):
+            job = by_id[senders[m["from_addr"]]]
+            if job.get("status") not in CLOSED and x.job is not job:
+                m["match"] = email_match._found(job, "a recruiter you matched to this job before")
 
 
 def apply_message(tr, m, results, threads):
@@ -555,8 +560,9 @@ def apply_message(tr, m, results, threads):
     acct, when_date, subject = m["acct"], m["date"], m["subject"]
     frm = f"{m['from_name']} <{m['from_addr']}>"
     by = "AI" if cls.get("ai") else "rules"
-    link = gmail_link(acct, m["msgid"])
+    link = m["link"] = gmail_link(acct, m["msgid"])
     results["emails"] += 1
+    board = results.get("board") if not PREVIEW else None
     company = (cls.get("company") or "").strip()
     fits = "; ".join(f"#{j.get('id')} {j.get('title')}" for j in x.options[:6]) + ("; ..." if len(x.options) > 6 else "")
     tracked = (x.options[0].get("company") if x.options else "") or company
@@ -564,7 +570,7 @@ def apply_message(tr, m, results, threads):
     def log(job_id, name, what):
         add_log(tr.wb, "Activity Log", [when_date, acct, frm, subject[:200], cat, job_id, name, what])
 
-    def review(why, name):
+    def review(why, name, options=()):
         key = (m.get("convo"), cat)
         if key in results["asked"]:  # one question per conversation
             record(when_date, acct, frm, subject, cat, {"company": name},
@@ -572,6 +578,8 @@ def apply_message(tr, m, results, threads):
             log(None, name, "Logged (same conversation as one in Needs Review)")
             return
         results["asked"].add(key)
+        if board is not None:
+            email_review.add(board, m, cat, "ask", options=options or x.options, why=why, company=name)
         add_log(tr.wb, "Needs Review", [when_date, acct, frm, subject[:200], cat, name, why, link, None])
         record(when_date, acct, frm, subject, cat, {"company": name}, f"Needs Review: {why}", link, x.why, by)
         results["review"] += 1
@@ -579,9 +587,12 @@ def apply_message(tr, m, results, threads):
     if x.kind == "unapplied" and not email_match.is_applied(x.job) and cat not in ("Applied", "Recruiter message", "Incomplete"):
         j = x.job
         return review(f"Looks like #{j.get('id')} {j.get('title')}, but that isn't marked Applied. Did you apply to it?",
-                      j.get("company"))
+                      j.get("company"), [j])
     if x.job is not None:
+        before = email_review.snap(x.job)
         what = apply_update(x.job, cat, cls, m, when_date)
+        if board is not None and not what.startswith("Logged"):
+            email_review.add(board, m, cat, "auto", job=x.job, why=x.why, what=what, before=before)
         if x.job.get("id") is not None:
             for mid in [m["msgid"], *m["refs"]]:
                 threads[mid] = [x.job["id"], str(when_date)]
@@ -674,7 +685,7 @@ def finish_preview(results):
     print("\n  " + "-" * 40)
     print(f"  Job emails found:     {results['emails']}")
     print(f"  Jobs that would change: {results['updated']}   be added: {results['added']}   "
-          f"go to Needs Review: {results['review']}")
+          f"ask you which job (My Job Board > Emails): {results['review']}")
     print(f"  Would mark ghosted:   {results['ghosted']}   suggest follow-ups: {results['followups']}")
     print(f"\n  Full list: app/debug/{PREVIEW_CSV.name}")
     print("  Preview only. Nothing in your tracker or Gmail was changed.")
@@ -774,12 +785,16 @@ def run():
         if m["mine"]:
             handle_phone_link(tr, ai, m, m["acct"], m["date"], results)
     mails = [m for m in mails if not m["mine"]]
-    match_all(tr.jobs, mails, {k: v[0] for k, v in threads.items()})
+    board = email_review.load()
+    learned, senders = email_review.memory(board)
+    match_all(tr.jobs, mails, {**{k: v[0] for k, v in threads.items()}, **learned}, senders)
+    results["board"] = board
     for m in mails:
         try:
             apply_message(tr, m, results, threads)
         except Exception as e:  # one bad email shouldn't stop the run
             print(f"  (skipped one email: {type(e).__name__})")
+    board = results.pop("board")
     ai_n = sum(1 for m in mails if m["cls"].get("ai"))
     if ai_n:
         print(f"\n  Read by the AI: {ai_n}. By the rules alone: {len(mails) - ai_n}.")
@@ -792,6 +807,7 @@ def run():
     state["seen"] = {k: v for k, v in state["seen"].items() if v >= cutoff}
     state["threads"] = {k: v for k, v in threads.items() if v[1] >= cutoff}
     trim_answers()
+    email_review.merge_save(board)
     counts = tr.save()
     save_state(state)
     print("\n  " + "-" * 40)
@@ -800,7 +816,8 @@ def run():
     print(f"  Jobs added:           {results['added']}")
     print(f"  Follow-ups suggested: {results['followups']}")
     print(f"  Marked ghosted:       {results['ghosted']}")
-    print(f"  Needs your review:    {results['review']}" + ("  (see the Needs Review tab)" if results["review"] else ""))
+    ask = len(email_review.waiting(board))
+    print(f"  Needs your review:    {results['review']}" + (f"  ({ask} waiting: open My Job Board > Emails and pick the job)" if ask else ""))
     print(f"\n  To Apply: {counts['To Apply']}   Applied: {counts['Applied']}   Closed: {counts['Closed']}")
 
 

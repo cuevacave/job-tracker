@@ -40,3 +40,4 @@ app/decision_texts.jsonl.gz
 app/posting_days.json
 app/email_ai.jsonl
 app/check_email.lock
+app/email_review.json

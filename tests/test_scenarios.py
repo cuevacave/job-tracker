@@ -101,6 +101,13 @@ def test_email_matching(fresh_app):
     assert "ALL PASS" in run("email_matching.py", fresh_app)
 
 
+@browser
+def test_email_board(fresh_app):
+    """The Emails tab: pick the job for an unclear email (guesses or the full list), Wrong job?, and answers remembered
+    for the same conversation and recruiter."""
+    assert "ALL PASS" in run("email_board.py", fresh_app, "ui")
+
+
 def test_ai_guard(fresh_app):
     """The AI isn't loaded without room in memory and stops when the Mac runs short; Check Email and scans take turns."""
     assert "ALL PASS" in run("ai_guard.py", fresh_app)

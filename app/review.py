@@ -31,6 +31,7 @@ APP = Path(__file__).resolve().parent
 sys.path.insert(0, str(APP))
 
 import common  # noqa: E402
+import email_review  # noqa: E402
 import kept_texts  # noqa: E402
 import posting_days  # noqa: E402
 import sheets  # noqa: E402
@@ -809,6 +810,10 @@ def apply_now() -> dict:
                 if any(d["action"] == "Add" for d in p["decisions"]):
                     added = watcher.add_marked(tr)
                 listed = apply_list_changes(tr, p["decisions"])
+                answered = 0
+                if any(d["action"] == "Email" for d in p["decisions"]):
+                    board = email_review.load()
+                    answered = email_review.apply(tr, board)
                 for d in p["decisions"]:  # Top pick: star the job now that it's on My list
                     if d["action"] == "Add" and d.get("star"):
                         link = str((by.get(d["key"]) or d["row"]).get("link") or "")
@@ -817,6 +822,8 @@ def apply_now() -> dict:
                             common.set_star(j)
                             starred += 1
                 tr.save()
+                if answered:
+                    email_review.save(board)
             save_pending({"decisions": [], "settings": {}})
             _VIEW["mtime"] = None
             out = buf.getvalue()
@@ -828,6 +835,8 @@ def apply_now() -> dict:
                 msg += f" {listed} change(s) on My list saved."
             if keep:
                 msg += f" {len(keep)} job(s) put on the Interesting tab."
+            if answered:
+                msg += f" {answered} email answer(s) saved to your jobs."
             if unread:
                 msg += f" {unread} posting(s) couldn't be read (left marked Add on New Matches; probably taken down)."
             return {**status(), "message": msg, "log": out[-3000:]}
@@ -1019,7 +1028,68 @@ def scans_info() -> dict:
 def status() -> dict:
     p = load_pending()
     return {"pending": len(p["decisions"]) + (1 if p["settings"] else 0), "excel": excel_open(),
-            "adds": sum(1 for d in p["decisions"] if d["action"] == "Add")}
+            "adds": sum(1 for d in p["decisions"] if d["action"] == "Add"),
+            "emails": len(email_review.waiting(email_review.load()))}
+
+
+# ------------------------------------------------------------------ emails (Check Email's questions)
+def _job_brief(j) -> dict:
+    d = common.to_date(j.get("date_applied"))
+    return {"id": str(j.get("id")), "company": j.get("company") or "", "title": j.get("title") or "",
+            "status": j.get("status") or "", "applied": d.isoformat() if isinstance(d, dt.date) else "",
+            "location": str(j.get("location") or "")[:40]}
+
+
+def emails_json() -> dict:
+    """The Emails tab: emails waiting for your answer, and recent ones matched by themselves."""
+    import email_match
+    view()
+    jobs = _VIEW.get("jobs") or []
+    by = {str(j.get("id")): j for j in jobs}
+    d = email_review.load()
+
+    def item(it):
+        core = {email_match.core_name(it.get("company"))} | {email_match.core_name(by[o].get("company"))
+                                                            for o in it.get("options", []) if o in by}
+        core.discard("")
+        same = [j for j in jobs if email_match.core_name(j.get("company")) in core
+                and (j.get("applied") == "Yes" or str(j.get("id")) in it.get("options", []))]
+        same.sort(key=lambda j: str(j.get("date_applied") or ""), reverse=True)
+        keep = {k: it.get(k) for k in ("id", "kind", "date", "from_name", "from_addr", "subject", "cat", "snippet",
+                                       "link", "company", "why", "what", "answer", "saved")}
+        return {**keep, "job": _job_brief(by[it["job"]]) if it.get("job") in by else None,
+                "options": [_job_brief(by[o]) for o in it.get("options", []) if o in by],
+                "company_jobs": [_job_brief(j) for j in same],
+                "picked": _job_brief(by[it["answer"]]) if it.get("answer") in by else None}
+    items = sorted(d["items"].values(), key=lambda it: it["date"], reverse=True)
+    cutoff = (dt.date.today() - dt.timedelta(days=30)).isoformat()
+    ask = [item(it) for it in items if it["kind"] == "ask" and not it.get("saved")]
+    auto = [item(it) for it in items if it["kind"] == "auto" and it["date"] >= cutoff]
+    applied = sorted((j for j in jobs if j.get("applied") == "Yes"),
+                     key=lambda j: (str(j.get("company") or "").lower(), str(j.get("title") or "").lower()))
+    st = dict(d["stats"], matched=sum(1 for it in d["items"].values() if it["kind"] == "auto"))
+    return {**status(), "ask": ask, "auto": auto, "stats": st, "all_jobs": [_job_brief(j) for j in applied]}
+
+
+def email_answer(body: dict) -> dict:
+    """Your answer to an email: which job it's about ('none' = not a job you track; null = take it back). Written to
+    the workbook with Save, like your other decisions."""
+    iid, job = str(body.get("id") or ""), body.get("job")
+    with LOCK:
+        d = email_review.load()
+        if iid not in d["items"]:
+            return {**status(), "error": "That email isn't on the list any more. Reload the page."}
+        if d["items"][iid].get("saved"):
+            return {**status(), "error": "That answer is already in the workbook."}
+        email_review.answer(d, iid, None if job is None else str(job))
+        email_review.save(d)
+        p = load_pending()
+        key = f"email:{iid}"
+        p["decisions"] = [x for x in p["decisions"] if x["key"] != key]
+        if job is not None:
+            p["decisions"].append({"key": key, "action": "Email", "reason": "", "id": iid, "row": {}})
+        save_pending(p)
+    return status()
 
 
 # ------------------------------------------------------------------ web
@@ -1085,6 +1155,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send({k: s.get(k) for k in SETTING_KEYS} | {"reasons": reasons, "ints": ints})
             if u.path == "/api/scans":
                 return self._send(scans_info())
+            if u.path == "/api/emails":
+                return self._send(emails_json())
             if u.path == "/api/status":
                 return self._send(status())
         except Exception as e:
@@ -1101,6 +1173,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(save_settings(body))
             if self.path == "/api/apply":
                 return self._send(apply_now())
+            if self.path == "/api/email-answer":
+                return self._send(email_answer(body))
             if self.path == "/api/list-act":
                 return self._send(list_act(body))
             if self.path == "/api/add-job":

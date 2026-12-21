@@ -2,7 +2,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>My Job Board</title>
 <link rel="stylesheet" href="/board.css"></head><body>
 <header><h1>My Job Board</h1>
-<div class="tabs"><button data-t="review" class="on">New matches</button><button data-t="list">My list</button><button data-t="interesting">Interesting</button><button data-t="skipped">Skipped</button><button data-t="greyed">Filtered out</button><button data-t="settings">Settings</button></div>
+<div class="tabs"><button data-t="review" class="on">New matches</button><button data-t="list">My list</button><button data-t="emails" id="etab">Emails</button><button data-t="interesting">Interesting</button><button data-t="skipped">Skipped</button><button data-t="greyed">Filtered out</button><button data-t="settings">Settings</button></div>
 <div class="sp"></div><button class="lnk" id="addjob" title="Add a job from LinkedIn, Handshake or any link to My list">+ Add a job</button><a class="ext" id="resumes" href="http://127.0.0.1:8790/" target="_blank" rel="noopener" title="Open the Resume Builder (started for you if it isn't running)">Resume Builder ↗</a><span class="pend" id="pend"></span><button class="act" id="save">Save to workbook</button><button class="act" id="quit">Done: save and close</button></header>
 <div id="cover"><div><b id="covt">Saving to the workbook...</b><p id="covp"></p></div></div>
 <main><div class="card addbox" id="addbox" hidden><b>Add a job from LinkedIn, Handshake or any link</b>
