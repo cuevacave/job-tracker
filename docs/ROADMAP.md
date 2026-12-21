@@ -56,6 +56,14 @@ An item is done only when I've verified it works.
   - Dated round labels (recruiter screen, interview, final, offer), matching by requisition ID, and several applications at one company.
   - Compare results with and without Ollama. Keep Ollama until then.
 
+- [ ] 8b. [T] LinkedIn and Handshake alerts, a report first (after item 8, since it needs Gmail). Decided Dec 21: use only the job-alert emails they send me. No scanning their sites: their terms forbid it, and LinkedIn can restrict my account. The main aim is finding companies to add to my Watchlist.
+  - I save 3-5 LinkedIn alerts and 2-3 Handshake searches, set to daily email. Suggest the searches from my title keywords.
+  - First, save one real alert email from each site as a private sample (never committed), to see what they contain. If Handshake's holds too little, leave it out.
+  - Check Email reads the alerts and writes a report only: nothing goes on the board or in the workbook, and it never opens LinkedIn or Handshake pages.
+  - Each job lands in one group: already tracked, already seen by the scan, at a Watchlist company but missed by the scan (this also tests the scanner), or new company.
+  - Go or no-go after two weeks: build 8c only if the alerts find at least 3 jobs a week I'd add that the scan didn't. Otherwise stop, and just add the good companies to the Watchlist.
+  - Verify: I check a week's report against the real emails.
+
 Restructure, with no behavior change. Lay the code out so a second app (the Resume Builder) can sit beside the tracker later as an optional part (item 14): tracker code, shared code (settings, storage, web server) and the board each in a clear place. Propose the layout in item 10's plan.
 For each restructure item, verify that a real scan finds the same results as before, and that the board, Site Check and Coverage Check still work.
 
@@ -65,6 +73,7 @@ For each restructure item, verify that a real scan finds the same results as bef
   - Where the tests don't cover a site's parsing, first add a test using a saved sample response (GitHub's checks can't reach live job sites).
   - After installing, run a real scan to confirm the results match.
   - Before changing code, record one real scan's site responses (kept in app/debug in my folder, never committed), so a replay can compare the old and new code's New Matches output in minutes. Use the same check for items 11, 13 and 12.
+  - Have every source hand over its jobs in the same shape, so alert emails (item 8c) can plug in later like any other source.
 
 - [ ] 11. [T] Split common.py into settings, the workbook/tracker model, and small utilities.
   - Done as one batch with item 13: both are small and change common.py.
@@ -72,6 +81,22 @@ For each restructure item, verify that a real scan finds the same results as bef
 - [ ] 13. [T] Remove old migration code (LEGACY_LABELS, OLD_DEFAULTS, OLD_TRACKS and the like), after confirming my installed workbook and state files don't need it.
 
 - [ ] 12. [T] One storage module for the state files (auto_scan.json, state.json, watch_state.json, autoclear.json, review_pending.json, decisions.csv, desc_cache.json, the title logs and so on): one place to load and save them, with atomic writes.
+
+- [ ] 8c. [T] LinkedIn and Handshake leads on New matches. Only if 8b's two weeks pass its go/no-go.
+  - New-company leads are cards marked "via LinkedIn" or "via Handshake", in their own group.
+  - "Watch this company": I paste its careers link, and the scan covers it from then on. Small firms with no job system stay as leads, and I use the existing paste box.
+  - "Never show this company", for staffing agencies and the like.
+  - One job, one card, listing everywhere it was seen, and the company's own link wins. If several openings there have the same title, say "may be one of these" and don't merge.
+  - One shared duplicate check for the scan, + Add a job and alerts. Today + Add a job needs the same requisition ID or identical text, so a LinkedIn copy of a job I already have can be added twice.
+  - Dates come from the company's posting, never from when the alert arrived. With no date, say "posted date unknown".
+  - A "Find people" link on My list that opens a LinkedIn people search for that company in my browser.
+  - Verify: adding a LinkedIn copy of a job I already track says it's already on My list, and openings with the same title aren't merged.
+
+- [ ] 8d. [T] Repost badge (doesn't need 8b or 8c). It only informs, and never hides or reorders.
+  - A repost = same company, same title words and same place, under a different link, first seen on a different day within 90 days. Copies seen the same day are separate openings. (Rule borrowed from career-ops, MIT, plus the place.)
+  - Say what I did last time: "Reposted: you skipped this Nov 26", or "you applied to this".
+  - Also show "Open much longer than usual here", from item 7's record.
+  - Verify: a job I skipped as closed and later added again shows the badge, and same-day openings with the same title don't.
 
 - [ ] 15. [T] Personal job ranker, first version: learns from my own decisions, and is measured before it's shown.
   - Embed each posting (title plus the duties and qualifications text) with a small local embedding model through Ollama (for example nomic-embed-text), and store the vectors.
@@ -92,6 +117,7 @@ For each restructure item, verify that a real scan finds the same results as bef
   - Show the count with every rate. Below about 20 responses in a group, say it's too few to judge.
   - Which resume versions got interviews. Comparing single bullets waits until there are hundreds of responses, since company, role and timing matter far more than one bullet.
   - Outcomes become labels for the ranker (item 16).
+  - Compare LinkedIn and Handshake leads with jobs from company sites, to see whether the boards are worth it.
 
 - [x] 6. [RB] Fewer tokens per resume. Moved up on Dec 18, after item 5's first benchmark. A resume takes in about 58k new tokens: about 29k is the packet, and about 26k is the helper's startup (instructions and tool descriptions).
   - Give the Resume Builder folder a private git history first, on my Mac only and never uploaded, since it isn't in this repo until item 14.
