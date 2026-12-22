@@ -127,8 +127,9 @@ def _forget(d, it):
         d["senders"].pop(key, None)
 
 
-def answer(d, item_id, job) -> list:
-    """Your answer: a job id, 'none' (not about a job you track), or None to take it back. Other emails still waiting
+def answer(d, item_id, job, new=None) -> list:
+    """Your answer: a job id, 'none' (not about a job you track), 'new' (an application to add; new = its company,
+    title, ref and date applied), or None to take it back. Other emails still waiting
     in the same conversation (or, for a job, from the same recruiter) get the same answer; taking it back takes
     theirs back too. Returns the emails answered."""
     it = d["items"][item_id]
@@ -139,6 +140,7 @@ def answer(d, item_id, job) -> list:
     _uncount(d, it)
     _forget(d, it)
     it["answer"], it["saved"], it["by"] = (str(job) if job is not None else None), False, None
+    it["new"] = new if job == "new" else None
     if job is None:
         return [it]
     # how well it's doing: for questions, was the right job among its guesses; for its own matches, a fix = wrong
@@ -153,13 +155,13 @@ def answer(d, item_id, job) -> list:
     ids = {it["id"], *it.get("refs", [])}
     me = sender_key(it["from_addr"], it.get("from_name"))
     mine = personal(it["from_addr"], it.get("shared"))
-    if job != "none":
+    if job not in ("none", "new"):
         for k in ids:
             d["threads"][k] = str(job)
         if mine:
             d["senders"][me] = {"job": str(job), "date": dt.date.today().isoformat()}
     done = [it]
-    if it["kind"] != "ask":
+    if it["kind"] != "ask" or job == "new":  # an added application becomes a guess for the others once it's saved
         return done
     for o in d["items"].values():
         if o is it or o["kind"] != "ask" or o.get("answer") is not None or o.get("saved"):
@@ -183,25 +185,43 @@ def trim(d, today=None):
                   if (it["kind"] == "ask" and it.get("answer") is None) or not it.get("saved") or it["date"] >= cutoff}
 
 
+def as_mail(it) -> dict:
+    return {"subject": it["subject"], "body": it["snippet"], "from_name": it["from_name"],
+            "from_addr": it["from_addr"], "shared_sender": it.get("shared")}
+
+
 def refresh(d, jobs) -> int:
-    """Match the emails still waiting again, against the tracker as it is now (jobs added since, from older
-    confirmation emails, show up as guesses). Never answers for you. Returns how many got new guesses."""
+    """Match the emails still waiting again, against the tracker as it is now: applications added or named since
+    become guesses, and jobs that can't be the one are dropped. Never answers for you. Returns how many changed."""
     import email_match
+    by = {str(j.get("id")): j for j in jobs}
     n = 0
     for it in waiting(d):
-        m = {"subject": it["subject"], "body": it["snippet"], "from_name": it["from_name"],
-             "from_addr": it["from_addr"], "shared_sender": it.get("shared")}
+        m, old = as_mail(it), it.get("options", [])
         when = dt.date.fromisoformat(str(it["date"])[:10])
         x = email_match.match(jobs, m, it.get("company") or "", when, it["cat"])
-        found = ([x.job] if x.job is not None else []) + [j for j in x.options if j is not x.job]
-        ids = [str(j.get("id")) for j in found if j.get("id") is not None][:12]
-        new = [j for j in found if str(j.get("id")) not in it.get("options", [])]
-        if new:  # only when it learned something: the snippet is shorter than the email it first read
-            old = [i for i in it.get("options", []) if i not in ids]
-            it["options"], it["hints"] = (ids + old)[:12], hints(m, found)
-            it["why"] = "New guesses from jobs added since: " + "; ".join(
-                f"#{j.get('id')} {j.get('title')}" for j in new[:6])
-            n += 1
+        ids = [str(j.get("id")) for j in ([x.job] if x.job is not None else x.options)]
+        refs = email_match.stated_refs(m)
+        still = [o for o in old if o in by and not email_match.ruled_out(by[o], refs, when)
+                 and not email_match.later(by[o], when)]
+        if not ids or x.why.startswith("the email doesn't say"):
+            # only the excerpt is kept, so what the whole email said the first time still counts
+            ids = still + [i for i in ids if i not in still]
+        ids = ids[:12]
+        if ids == old and " None" not in str(it.get("why")):
+            continue
+        found = [by[i] for i in ids]
+        it["options"] = ids
+        it["hints"] = {k: v for k, v in {**(it.get("hints") or {}), **hints(m, found)}.items() if k in ids}
+        if x.kind == "unapplied":
+            it["why"] = f"Looks like #{ids[0]} {found[0].get('title')}, but that isn't marked Applied. Did you apply to it?"
+        elif len(ids) == 1:
+            it["why"] = f"Looks like #{ids[0]} {found[0].get('title') or ''}".rstrip() + (f" ({x.why})." if x.why else ".")
+        elif ids:
+            it["why"] = "Several of your applications fit" + (f": {x.why}." if x.why else ".")
+        else:
+            it["why"] = "None of the applications on your tracker fit. If you did apply, add it below."
+        n += 1
     return n
 
 
@@ -227,16 +247,42 @@ def _mark_done(tr, link):
 def apply(tr, d) -> int:
     """Put your saved-but-not-yet-written answers into the tracker. Returns how many."""
     import check_email
-    from common import add_log
+    import email_match
+    from common import add_log, job_ref
 
     def to_date(v):
         return dt.date.fromisoformat(str(v)[:10]) if v else None
     by = {str(j.get("id")): j for j in tr.jobs}
-    n = 0
+    n, fresh = 0, []
+
+    def add_new(it, when, ref):
+        """The application you asked to add, once: two emails about the same one share it."""
+        w = it.get("new") or {}
+        title, ref = str(w.get("title") or "").strip(), str(w.get("ref") or ref or "").strip()
+        key = (email_match.core_name(w.get("company")), " ".join(email_match.toks(title)))
+        for k, r, j in fresh:
+            if k == key and (not r or not ref or r == ref):
+                return j
+        day = to_date(w.get("applied"))
+        j = tr.add({"company": str(w.get("company") or "").strip(), "title": title, "applied": "Yes", "status": "Applied",
+                    "date_applied": day, "last_update": when, "source": "Email",
+                    "description": f"Job ID: {ref}" if ref else None,
+                    "notes": "Added from an email on My Job Board." + ("" if day else f" Applied before {when:%b} {when.day}, {when.year} (date not known).")})
+        fresh.append((key, ref, j))
+        by[str(j["id"])] = j
+        return j
     for it in d["items"].values():
         if it.get("answer") is None or it.get("saved"):
             continue
         when = to_date(it["date"])
+        ref = email_match.ref_in(as_mail(it))
+        added = it["answer"] == "new"
+        if added:
+            j = add_new(it, when, ref)
+            day = j.get("date_applied")
+            it["answer"] = str(j["id"])
+            for k in [it["id"], *it.get("refs", [])]:
+                d["threads"][k] = it["answer"]
         m = {"subject": it["subject"], "body": it["snippet"], "from_name": it["from_name"],
              "from_addr": it["from_addr"]}
         frm = f"{it['from_name']} <{it['from_addr']}>"
@@ -252,8 +298,12 @@ def apply(tr, d) -> int:
         new = by.get(it["answer"])
         if new is not None and (it["kind"] == "ask" or moved):
             what = check_email.apply_update(new, it["cat"], {"when": "", "needs_reply": False}, m, when)
+            if added and it["cat"] != "Applied":
+                new["date_applied"] = day  # the email's own date isn't when you applied
+            if ref and not job_ref(new.get("link"), new.get("description")):  # later emails that name it match by it
+                new["description"] = "\n".join(x for x in (str(new.get("description") or ""), f"Job ID: {ref}") if x)
             add_log(tr.wb, "Activity Log", [when, it["acct"], frm, it["subject"][:200], it["cat"], new.get("id"),
-                                            new.get("company"), f"{what} (you picked this job on My Job Board)"])
+                                            new.get("company"), f"{what} ({'you added this job' if added else 'you picked this job'} on My Job Board)"])
         _mark_done(tr, it.get("link"))
         it["saved"] = True
         n += 1

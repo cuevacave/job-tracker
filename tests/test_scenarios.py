@@ -145,3 +145,9 @@ def test_unsorted_reads(fresh_app):
     """Newest-first reads that stopped too early: a Workday board made of two date-ordered lists, a read cut short,
     and Apple pages that read as fewer than 15 jobs."""
     assert "ALL PASS" in run("unsorted_reads.py", fresh_app)
+
+
+@browser
+def test_email_missing(fresh_app):
+    """Emails about applications the tracker lacks, or has without a title."""
+    assert "ALL PASS" in run("email_missing.py", fresh_app, "ui")

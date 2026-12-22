@@ -1023,7 +1023,8 @@ api("/api/settings").then((s) => {
 
 // ------------------------------------------------------------------ Emails: which job is this email about?
 let edata = null,
-  eopen = null; // the matched email whose "Wrong job?" picker is open
+  eopen = null, // the matched email whose "Wrong job?" picker is open
+  enew = null; // the email whose "add it as an application" form is open
 const jobLabel = (j) => `#${j.id} ${j.title}${j.location ? " · " + j.location : ""}${j.status ? " · " + j.status : ""}`;
 function jobDetails(j) {
   return [j.location, j.ref ? "Req " + j.ref : "", j.pay, j.status, j.applied ? "applied " + j.applied.slice(5) : ""]
@@ -1060,12 +1061,28 @@ function picker(it) {
     `<option value="${esc(j.id)}">${esc((co ? j.company + ": " : "") + `#${j.id} ${j.title} · ` + jobDetails(j))}</option>`;
   return `<div class="opts">${rows}</div><div class="btns"><select data-sel><option value="">${rows ? "Another job..." : "Pick the job..."}</option>${
     same.length ? `<optgroup label="${esc(it.company || "This company")}">${same.map((j) => o(j)).join("")}</optgroup>` : ""
-  }<optgroup label="All your applications">${rest.map((j) => o(j, true)).join("")}</optgroup></select><button data-pick="none">Not about a job I track</button>${
+  }<optgroup label="All your applications">${rest.map((j) => o(j, true)).join("")}</optgroup></select><button data-new="1">It's an application that's missing here</button><button data-pick="none">Not about a job I track</button>${
     it.link ? `<a class="lnk" href="${esc(it.link)}" target="_blank" rel="noopener">Open in Gmail &#8599;</a>` : ""
-  }</div>`;
+  }</div>${enew === it.id ? newForm(it) : ""}`;
+}
+// what the email itself names, with a link to look the job up
+function saidLine(it) {
+  const s = it.said || {};
+  if (!s.title && !s.ref) return "";
+  return `<div class="said">The email says: <b>${esc([s.title, s.ref ? "Req " + s.ref : ""].filter(Boolean).join(" \u00b7 "))}</b> <a class="lnk" href="${esc(s.search)}" target="_blank" rel="noopener" title="Postings that were taken down won't show">Search ${esc(s.where)} &#8599;</a></div>`;
+}
+function twinLine(it) {
+  const t = it.twins || [];
+  return t.length
+    ? `<div class="said">#${t.map(esc).join(", #")} look the same on your tracker (same title and date, no requisition ID), so any of them is fine. Use a different one for each application.</div>`
+    : "";
+}
+function newForm(it) {
+  const s = it.said || {};
+  return `<div class="enew"><b>Add it as an application</b><label>Company <input data-n="company" value="${esc(s.company || "")}"></label><label>Job title <input data-n="title" class="wide" value="${esc(s.title || "")}"></label><label>Requisition ID <input data-n="ref" value="${esc(s.ref || "")}"></label><label>Applied on, if you know <input type="date" data-n="applied" max="${esc(it.date)}"></label><button class="add" data-addnew="1">Add it</button><button data-new="1">Cancel</button></div>`;
 }
 function picked(it) {
-  const what = it.answer === "none" ? "not about a job you track" : it.picked ? jobLabel(it.picked) : "#" + it.answer;
+  const what = it.new && !it.picked ? `a new application: ${it.new.title} (${it.new.company})` : it.answer === "none" ? "not about a job you track" : it.picked ? jobLabel(it.picked) : "#" + it.answer;
   const how = it.by_why ? ` <span class="sub">(${esc(it.by_why)} as an email you answered)</span>` : "";
   return `<div class="picked">You picked: <b>${esc(what)}</b>${how}${it.saved ? " (saved)" : ` <button class="act" data-undo="1">Undo</button>`}</div>`;
 }
@@ -1076,7 +1093,7 @@ function emailHead(it) {
 }
 function emailCard(it) {
   return `<div class="card em" data-id="${esc(it.id)}">${emailHead(it)}${
-    it.answer != null ? picked(it) : `<div class="why">${esc(it.why)}</div>${picker(it)}`
+    it.answer != null ? picked(it) : `${saidLine(it)}<div class="why">${esc(it.why)}</div>${twinLine(it)}${picker(it)}`
   }</div>`;
 }
 function autoCard(it) {
@@ -1116,11 +1133,11 @@ function renderEmails() {
     how ? `<p class="sub" id="estats">${how}</p>` : ""
   }${d.auto.length ? d.auto.map(autoCard).join("") : `<p class="help">None yet.</p>`}`;
 }
-async function emailAnswer(id, job) {
-  const st = await api("/api/email-answer", { id, job });
+async function emailAnswer(id, job, extra) {
+  const st = await api("/api/email-answer", { id, job, new: extra });
   if (st.error) return msg(st.error);
   pend(st);
-  eopen = null;
+  eopen = enew = null;
   await loadEmails();
   if (st.also) msg(`Also answered ${st.also} other waiting email(s) from the same recruiter or conversation. Undo there if one is about another job.`);
 }
@@ -1131,7 +1148,14 @@ $("#list").addEventListener("click", (e) => {
   const id = card.dataset.id;
   if (e.target.dataset.pick) emailAnswer(id, e.target.dataset.pick);
   else if (e.target.dataset.undo) emailAnswer(id, null);
-  else if (e.target.dataset.wrong) {
+  else if (e.target.dataset.new) {
+    enew = enew === id ? null : id;
+    renderEmails();
+  } else if (e.target.dataset.addnew) {
+    const f = {};
+    card.querySelectorAll("[data-n]").forEach((x) => (f[x.dataset.n] = x.value));
+    emailAnswer(id, "new", f);
+  } else if (e.target.dataset.wrong) {
     eopen = eopen === id ? null : id;
     renderEmails();
   }

@@ -84,7 +84,7 @@ w = {i["subject"][:22]: i for i in er.waiting(d)}
 check("waiting emails get the added jobs as guesses",
       (w["Update on your applica"]["options"][0], w["Invitation to HireVue "]["options"][0]),
       (str(added["Optical Widget Engineer"]["id"]), str(added["Mechanical Engineer"]["id"])))
-check("and say why", w["Update on your applica"]["why"].startswith("New guesses from jobs added since"), True)
+check("and say why", w["Update on your applica"]["why"].startswith("Looks like #"), True)
 check("the next normal run is back to normal", common.load_state()["last_run"]["me@example.com"], T.isoformat())
 print("ALL PASS" if ok else "SOME FAILED")
 sys.exit(0 if ok else 1)

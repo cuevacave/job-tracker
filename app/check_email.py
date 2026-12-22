@@ -19,7 +19,7 @@ import email_match
 import email_review
 import perks
 import scoring
-from common import (ACCOUNTS_PATH, AI, CLOSED, EMAIL_LOCK, SCAN_LOCK, Tracker, add_log, load_state, lock_running, num,
+from common import (ACCOUNTS_PATH, AI, CLOSED, EMAIL_LOCK, SCAN_LOCK, Tracker, add_log, job_ref, load_state, lock_running, num,
                     save_state, status_rank, to_date, today, yes)
 from email_match import norm  # noqa: F401
 
@@ -395,6 +395,30 @@ def apply_update(job, cat, cls, m, when_date):
     return "; ".join(changes) or "Logged (no status change)"
 
 
+AUTO_ADDED = "Auto-added from an application confirmation email."
+
+
+def fix_titles(jobs) -> list:
+    """Applications added from a confirmation email without a title, or with a piece of its text as one: take the
+    title from the subjects of their emails, where there is one. Returns the jobs changed."""
+    out = []
+    for j in jobs:
+        old = str(j.get("title") or "")
+        if not str(j.get("notes") or "").startswith(AUTO_ADDED):
+            continue
+        title, number = email_match.clean_title(old)
+        company = str(j.get("company") or "")
+        if not email_match.ROLE.search(title):
+            subjects = [re.sub(r"^\d{4}-\d\d-\d\d [^:]*: ", "", x) for x in str(j.get("email_log") or "").splitlines()]
+            title = next((t for x in reversed(subjects) if (t := email_match.title_in(x, "", company))), "")
+        if number and not job_ref(j.get("link"), j.get("description")):
+            j["description"] = "\n".join(x for x in (str(j.get("description") or ""), f"Job ID: {number}") if x)
+        if title != old:
+            j["title"] = title or None
+            out.append(j)
+    return out
+
+
 # ------------------------------------------------------------------ IMAP
 def connect(addr, pw):
     im = imaplib.IMAP4_SSL("imap.gmail.com", 993)
@@ -642,17 +666,18 @@ def apply_message(tr, m, results, threads):
         record(when_date, acct, frm, subject, cat, {"company": tracked}, what, link, x.why, by)
         return None
     if cat == "Applied" and yes(s.get("auto_add")) and company and len(company) < 60:
+        title = title or email_match.title_in(subject, m["body"], company)
         if not title:
             tm = re.search(r"(?:for|position:?|role:?)\s+(?:the\s+)?([A-Z][\w/&,\-() ]{3,60}?)(?:\s+(?:position|role|at)\b|[.!\n]|$)",
                            subject + "\n" + m["body"][:800])
-            title = tm.group(1).strip() if tm else ""
-        ref = email_match.REF_IN_EMAIL.search(re.sub(r"https?://\S+", " ", subject + "\n" + m["body"][:6000]))
-        ref = re.sub(r"(?i)^(?:requisition|req\.?|job)\s*(?:id|#|number|no\.?)\s*[:#]?\s*", "", ref.group(0)) if ref else ""
+            title = tm.group(1).strip() if tm and email_match.ROLE.search(tm.group(1)) else ""
+        title, number = email_match.clean_title(title)
+        ref = email_match.ref_in(m) or number
         job = tr.add({"company": company, "title": title or None, "applied": "Yes", "status": "Applied",
                       "date_applied": when_date, "last_update": when_date, "source": "Email",
                       "next_action": "Add link / resume version",
                       "description": f"Job ID: {ref}" if ref else None,
-                      "notes": "Auto-added from an application confirmation email." + (f" Requisition {ref}." if ref else ""),
+                      "notes": AUTO_ADDED + (f" Requisition {ref}." if ref else ""),
                       "email_log": f"{when_date:%Y-%m-%d} Applied: {subject[:90]}"})
         what = "New job added from confirmation email"
         log(job["id"], company, what)
@@ -815,6 +840,9 @@ def run():
         if m["mine"]:
             handle_phone_link(tr, ai, m, m["acct"], m["date"], results)
     mails = [m for m in mails if not m["mine"]]
+    named = fix_titles(tr.jobs)
+    if named:
+        print(f"  Filled in or tidied {len(named)} job title(s) from their emails.")
     board = email_review.load()
     learned, senders = email_review.memory(board)
     match_all(tr.jobs, mails, {**{k: v[0] for k, v in threads.items()}, **learned}, senders)
@@ -837,7 +865,7 @@ def run():
     state["seen"] = {k: v for k, v in state["seen"].items() if v >= cutoff}
     state["threads"] = {k: v for k, v in threads.items() if v[1] >= cutoff}
     trim_answers()
-    regues = email_review.refresh(board, tr.jobs)
+    regues = email_review.refresh(board, tr.jobs)  # with the applications this run added
     email_review.merge_save(board)
     counts = tr.save()
     save_state(state)
@@ -849,7 +877,7 @@ def run():
     print(f"  Marked ghosted:       {results['ghosted']}")
     ask = len(email_review.waiting(board))
     if regues:
-        print(f"  New guesses for {regues} email(s) waiting on My Job Board > Emails (from jobs added since).")
+        print(f"  New guesses for {regues} email(s) waiting on My Job Board > Emails .")
     print(f"  Needs your review:    {results['review']}" + (f"  ({ask} waiting: open My Job Board > Emails and pick the job)" if ask else ""))
     print(f"\n  To Apply: {counts['To Apply']}   Applied: {counts['Applied']}   Closed: {counts['Closed']}")
 

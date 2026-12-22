@@ -25,7 +25,7 @@ import webbrowser
 from contextlib import redirect_stdout
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, urlencode, urlparse
 
 APP = Path(__file__).resolve().parent
 sys.path.insert(0, str(APP))
@@ -814,6 +814,7 @@ def apply_now() -> dict:
                 if any(d["action"] == "Email" for d in p["decisions"]):
                     board = email_review.load()
                     answered = email_review.apply(tr, board)
+                    email_review.refresh(board, tr.jobs)  # what you just saved can settle the ones still waiting
                 for d in p["decisions"]:  # Top pick: star the job now that it's on My list
                     if d["action"] == "Add" and d.get("star"):
                         link = str((by.get(d["key"]) or d["row"]).get("link") or "")
@@ -1044,10 +1045,42 @@ def _job_brief(j) -> dict:
     except Exception:
         ref = ""
     pay = common.fmt_pay(j.get("pay_min"), j.get("pay_max"), j.get("pay_unit")) if j.get("pay_min") else ""
-    return {"id": str(j.get("id")), "company": j.get("company") or "", "title": j.get("title") or "",
+    title = j.get("title") or ""
+    if not title:  # added from an email that never named it: show that email's subject instead
+        first = (str(j.get("email_log") or "").strip().splitlines() or [""])[-1]
+        first = re.sub(r"^\d{4}-\d\d-\d\d [^:]*: ", "", first)
+        title = f'(no title; email: "{first}")' if first else "(no title)"
+    return {"id": str(j.get("id")), "company": j.get("company") or "", "title": title,
             "status": j.get("status") or "", "applied": d.isoformat() if isinstance(d, dt.date) else "",
             "location": loc[:60], "city": loc.split(",")[0].strip(), "ref": ref, "pay": pay,
             "link": link if link.startswith("http") else ""}
+
+
+def _said(it) -> dict:
+    """What an email names (company, title, requisition ID), and where to look the job up."""
+    import email_match
+    m = email_review.as_mail(it)
+    company = it.get("company") or re.sub(r"\s*@.*$", "", it.get("from_name") or "").strip()
+    title, ref = email_match.title_in(m["subject"], m["body"], company), email_match.ref_in(m)
+    out = {"company": company, "title": title, "ref": ref, "search": "", "where": ""}
+    if not (ref or title):
+        return out
+    core = email_match.core_name(company)
+    site = next((str(w.get("url") or "").split("?")[0] for w in _VIEW.get("wl") or []
+                 if core and email_match.core_name(w.get("company")) == core and "myworkdayjobs.com" in str(w.get("url"))), "")
+    if site:
+        return {**out, "search": f"{site}?{urlencode({'q': ref or title})}", "where": f"{company}'s job site"}
+    q = " ".join(x for x in (f'"{company}"' if company else "", title, ref, "job") if x)
+    return {**out, "search": "https://www.google.com/search?" + urlencode({"q": q}), "where": "the web"}
+
+
+def _twins(options) -> list:
+    """Ids of guesses nothing on the tracker tells apart (same title and date, no requisition ID or link)."""
+    groups = {}
+    for o in options:
+        if o["title"] and not o["ref"] and not o["link"] and o["status"] != "Rejected":
+            groups.setdefault((_norm_title(o["title"]), o["applied"]), []).append(o["id"])
+    return max((g for g in groups.values() if len(g) > 1), key=len, default=[])
 
 
 def emails_json() -> dict:
@@ -1067,8 +1100,9 @@ def emails_json() -> dict:
         same.sort(key=lambda j: str(j.get("date_applied") or ""), reverse=True)
         keep = {k: it.get(k) for k in ("id", "kind", "date", "from_name", "from_addr", "subject", "cat", "snippet",
                                        "link", "company", "why", "what", "answer", "saved", "hints", "by_why")}
+        options = [_job_brief(by[o]) for o in it.get("options", []) if o in by]
         return {**keep, "job": _job_brief(by[it["job"]]) if it.get("job") in by else None,
-                "options": [_job_brief(by[o]) for o in it.get("options", []) if o in by],
+                "options": options, "twins": _twins(options), "said": _said(it), "new": it.get("new"),
                 "company_jobs": [_job_brief(j) for j in same],
                 "picked": _job_brief(by[it["answer"]]) if it.get("answer") in by else None}
     items = sorted(d["items"].values(), key=lambda it: it["date"], reverse=True)
@@ -1091,7 +1125,18 @@ def email_answer(body: dict) -> dict:
             return {**status(), "error": "That email isn't on the list any more. Reload the page."}
         if d["items"][iid].get("saved"):
             return {**status(), "error": "That answer is already in the workbook."}
-        done = email_review.answer(d, iid, None if job is None else str(job))
+        new = None
+        if job == "new":
+            new = {k: str((body.get("new") or {}).get(k) or "").strip()[:200] for k in ("company", "title", "ref", "applied")}
+            if not new["company"] or not new["title"]:
+                return {**status(), "error": "Fill in the company and the job title first."}
+            try:
+                day = dt.date.fromisoformat(new["applied"]) if new["applied"] else None
+            except ValueError:
+                return {**status(), "error": "That date doesn't look right."}
+            if day and day > dt.date.fromisoformat(d["items"][iid]["date"]):
+                return {**status(), "error": "The date you applied is after this email. Check it, or leave it empty."}
+        done = email_review.answer(d, iid, None if job is None else str(job), new)
         email_review.save(d)
         p = load_pending()
         key = f"email:{iid}"

@@ -129,9 +129,12 @@ SUBJECT_TITLE = [re.compile(p, re.I) for p in (
     rf"\b(?:applying|applied|application|interview(?: with you)?|selected|status|considered) (?:to|for)(?: the)?(?: position of)?[\s\u200b]+{_T}(?: at | with |[.!|]|$)",
     rf"\b(?:update on|update:|application:)(?: your application:?)? *{_T}(?: at | with |[.!|]|$)",
     rf"^{_T} at [^:]+: thank",
+    rf"^{_T} position at ",
     rf"\| *(?:R[-\d]+ )?{_T}$")]
 BODY_TITLE = [re.compile(p) for p in (
     r"\b[Ff]or (?:the |our |an? )?(?:position of |role of |open )?(?P<t>[A-Z0-9][\w&/,.()\-–: ]{4,90}?) (?:position|role|opening|opportunity|vacancy)\b",
+    r"\b(?:pursuing|interest in) (?:the|our) (?P<t>[A-Z0-9][\w&/,.()\-–: ]{4,90}?) (?:position|role|opening|opportunity|vacancy)\b",
+    r"\bfor (?:the )?job: (?P<t>[A-Z][\w&/,()\-– ]{4,90}?)(?: If |[.!\n]|$)",
     r"\b(?:position|role) (?:of|as)(?: an?| the)? (?P<t>[A-Z][\w&/()\-– ]{4,90}?)(?: at | with |[.,!\n]|$)")]
 
 
@@ -139,9 +142,27 @@ def stated_title(patterns, text) -> str:
     for rx in patterns:
         for mm in rx.finditer(text or ""):
             t = re.sub(r"\s+", " ", mm.group("t")).strip(" -–:,")
+            t = re.sub(r"^(?:[A-Z]{1,4}-?\d{4,}|\d{4,}(?:-\d+)?)[ :–-]+", "", t)  # '2026-74866 Mechanical Engineer'
             if ROLE.search(t) and not re.match(r"(your|you|update|thank|the status|application)\b", t, re.I):
                 return t
     return ""
+
+
+def title_in(subject, body="", company="") -> str:
+    """The job title an email names ('' if none): its subject before its text."""
+    subject = re.sub(r"[\s\u200b]+", " ", str(subject or "")).strip()
+    t = stated_title(SUBJECT_TITLE, subject) or stated_title(BODY_TITLE, str(body or "")[:4000])
+    if not t and company and subject.lower().endswith(f" - {company.lower()}"):  # 'Mechanical Engineer - Acme'
+        head = subject[:-len(company) - 3].strip()
+        t = head if ROLE.search(head) and len(head) < 90 else ""
+    return clean_title(t)[0]
+
+
+def clean_title(t) -> tuple:
+    """(title, requisition number stuck to its end): 'Development Engineer-590087' -> that title and number."""
+    t = re.sub(r"\s+(?:job|position|application)?\s*(?:was|has been|is) (?:submitted|received).*$", "", str(t or ""), flags=re.I)
+    m = re.search(r"\s*[-–#]\s*(\d{5,})$", t)
+    return (t[:m.start()].strip(), m.group(1)) if m else (t.strip(), "")
 
 
 def similar(a, b) -> float:
@@ -169,7 +190,7 @@ def email_ids(m) -> set:
     return {i.lstrip("0") for i in re.findall(r"\d{5,}", text)}
 
 
-REF_IN_EMAIL = re.compile(r"\b[A-Z]{1,4}-?\d{5,}\b|(?:requisition|req\.?|job)\s*(?:id|#|number|no\.?)\s*[:#]?\s*[A-Z]{0,4}-?(\d{4,})",
+REF_IN_EMAIL = re.compile(r"\b[A-Z]{1,4}-?\d{5,}\b|\b20\d\d-\d{4,6}\b|(?:requisition|req\.?|job)\s*(?:id|#|number|no\.?)\s*[:#]?\s*[A-Z]{0,4}-?(\d{4,})",
                           re.I)
 
 
@@ -182,6 +203,15 @@ def stated_refs(m) -> set:
         if len(d) >= 4:
             out.add(d)
     return out
+
+
+def ref_in(m) -> str:
+    """The requisition ID an email states, as written ('J-00352532', '8763'), if it states exactly one."""
+    if len(stated_refs(m)) != 1:
+        return ""
+    text = re.sub(r"https?://\S+", " ", f"{m.get('subject')}\n{str(m.get('body') or '')[:6000]}")
+    ref = next(x.group(0) for x in REF_IN_EMAIL.finditer(text) if len(re.sub(r"\D", "", x.group(0)).lstrip("0")) >= 4)
+    return re.sub(r"(?i)^(?:requisition|req\.?|job)\s*(?:id|#|number|no\.?)\s*[:#]?\s*", "", ref)
 
 
 def ruled_out(j, refs, when) -> bool:

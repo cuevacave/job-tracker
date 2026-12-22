@@ -701,6 +701,48 @@ a {
   font-size: 13px;
   margin-top: 6px;
 }
+.said {
+  font-size: 13px;
+  margin-top: 6px;
+}
+.enew {
+  display: flex;
+  gap: 8px 14px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin-top: 10px;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font-size: 13px;
+}
+.enew > b {
+  flex-basis: 100%;
+}
+.enew input {
+  font: inherit;
+  padding: 5px 8px;
+  border-radius: 7px;
+  border: 1px solid var(--line);
+  background: var(--card);
+  color: var(--fg);
+}
+.enew button {
+  font: inherit;
+  border-radius: 7px;
+  padding: 5px 12px;
+  cursor: pointer;
+  border: 1px solid var(--line);
+  background: var(--card);
+  color: var(--fg);
+}
+.enew button.add {
+  border-color: var(--ok);
+  color: var(--ok);
+}
+.enew input.wide {
+  width: 300px;
+}
 .em select {
   font: inherit;
   padding: 5px 8px;
