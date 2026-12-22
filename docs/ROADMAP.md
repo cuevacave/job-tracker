@@ -56,17 +56,6 @@ An item is done only when I've verified it works.
   - Dated round labels (recruiter screen, interview, final, offer), matching by requisition ID, and several applications at one company.
   - Not done yet: compare results with and without Ollama (it needs more free memory than my Mac had). Keep Ollama until then.
 
-- [ ] 8b. [T] LinkedIn and Handshake alerts, a report first (after item 8, since it needs Gmail). Decided Dec 21: use only the job-alert emails they send me. No scanning their sites: their terms forbid it, and LinkedIn can restrict my account. The main aim is finding companies to add to my Watchlist.
-  - I save 3-5 LinkedIn alerts and 2-3 Handshake searches, set to daily email. Suggest the searches from my title keywords.
-  - First, save one real alert email from each site as a private sample (never committed), to see what they contain. If Handshake's holds too little, leave it out.
-  - Check Email reads the alerts and writes a report only: nothing goes on the board or in the workbook, and it never opens LinkedIn or Handshake pages.
-  - Each job lands in one group: already tracked, already seen by the scan, at a Watchlist company but missed by the scan (this also tests the scanner), or new company.
-  - Go or no-go after two weeks: build 8c only if the alerts find at least 3 jobs a week I'd add that the scan didn't. Otherwise stop, and just add the good companies to the Watchlist.
-  - Verify: I check a week's report against the real emails.
-
-Restructure, with no behavior change. Lay the code out so a second app (the Resume Builder) can sit beside the tracker later as an optional part (item 14): tracker code, shared code (settings, storage, web server) and the board each in a clear place. Propose the layout in item 10's plan.
-For each restructure item, verify that a real scan finds the same results as before, and that the board, Site Check and Coverage Check still work.
-
 - [ ] 10. [T] Split watcher.py (about 2,700 lines; run() alone is about 360):
   - One module per job-site system (Workday, Greenhouse, Apple, Google and so on), a filters module, and run() broken into named scan steps.
   - Keep the entry points working (auto_scan.py, review.py, site_check.py, coverage_check.py, the .command files).
@@ -81,6 +70,17 @@ For each restructure item, verify that a real scan finds the same results as bef
 - [ ] 13. [T] Remove old migration code (LEGACY_LABELS, OLD_DEFAULTS, OLD_TRACKS and the like), after confirming my installed workbook and state files don't need it.
 
 - [ ] 12. [T] One storage module for the state files (auto_scan.json, state.json, watch_state.json, autoclear.json, review_pending.json, decisions.csv, desc_cache.json, the title logs and so on): one place to load and save them, with atomic writes.
+
+- [ ] 8b. [T] LinkedIn and Handshake alerts, a report first (after item 8, since it needs Gmail). Decided Dec 21: use only the job-alert emails they send me. No scanning their sites: their terms forbid it, and LinkedIn can restrict my account. The main aim is finding companies to add to my Watchlist.
+  - I save 3-5 LinkedIn alerts and 2-3 Handshake searches, set to daily email. Suggest the searches from my title keywords.
+  - First, save one real alert email from each site as a private sample (never committed), to see what they contain. If Handshake's holds too little, leave it out.
+  - Check Email reads the alerts and writes a report only: nothing goes on the board or in the workbook, and it never opens LinkedIn or Handshake pages.
+  - Each job lands in one group: already tracked, already seen by the scan, at a Watchlist company but missed by the scan (this also tests the scanner), or new company.
+  - Go or no-go after two weeks: build 8c only if the alerts find at least 3 jobs a week I'd add that the scan didn't. Otherwise stop, and just add the good companies to the Watchlist.
+  - Verify: I check a week's report against the real emails.
+
+Restructure, with no behavior change. Lay the code out so a second app (the Resume Builder) can sit beside the tracker later as an optional part (item 14): tracker code, shared code (settings, storage, web server) and the board each in a clear place. Propose the layout in item 10's plan.
+For each restructure item, verify that a real scan finds the same results as before, and that the board, Site Check and Coverage Check still work.
 
 - [ ] 8c. [T] LinkedIn and Handshake leads on New matches. Only if 8b's two weeks pass its go/no-go.
   - New-company leads are cards marked "via LinkedIn" or "via Handshake", in their own group.
