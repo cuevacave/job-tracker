@@ -52,9 +52,9 @@ An item is done only when I've verified it works.
   - Read each Workday board to the end once a month, and every scan for a board that starts over; don't judge Apple's last page by its size.
   - Verify: KLA, Blue Origin and Apple show recent matches on my board that they didn't before.
 
-- [ ] 8. [T] Check Email, once I've set up Gmail and tried the preview:
+- [x] 8. [T] Check Email, once I've set up Gmail and tried the preview:
   - Dated round labels (recruiter screen, interview, final, offer), matching by requisition ID, and several applications at one company.
-  - Compare results with and without Ollama. Keep Ollama until then.
+  - Not done yet: compare results with and without Ollama (it needs more free memory than my Mac had). Keep Ollama until then.
 
 - [ ] 8b. [T] LinkedIn and Handshake alerts, a report first (after item 8, since it needs Gmail). Decided Dec 21: use only the job-alert emails they send me. No scanning their sites: their terms forbid it, and LinkedIn can restrict my account. The main aim is finding companies to add to my Watchlist.
   - I save 3-5 LinkedIn alerts and 2-3 Handshake searches, set to daily email. Suggest the searches from my title keywords.

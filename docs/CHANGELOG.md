@@ -15,7 +15,7 @@ Changes before Dec 15, 2026 are in the git history.
 - **Then:** the look-back added 12 applications without a title, 7 of them at one company, so its guesses were bare ID numbers. The titles were in the confirmation subjects, in a wording the code only read for companies already on the tracker. Other waiting emails were about applications the tracker never had, so no guess could be right. Career sites help little here: of 3 old requisition IDs I looked up, 1 was still posted.
 - **Decision:** titles come from the emails' own subjects, and each run fills in the missing ones. Waiting emails are matched again after every run and every Save, and guesses that can't be right are dropped. A missing application can be added from the email itself, already filled in. A requisition ID in an email is saved on the job I pick, so the next email about it matches by itself. Applications nothing tells apart are pointed out, since any of them is fine.
 - **Result:** on a copy of my tracker, all 7 got their titles, and 3 of the 14 waiting emails narrowed to one guess. 6 more are about missing applications and can now be added.
-- **Commits:** (filled in when ticked)
+- **Commits:** 38c4202, cd1c167, a48132b, 9ec1503, 5d15e00
 
 ## Dec 20, 2026: Newest-first reads that stopped too early (item 7b)
 - **Problem:** 3 of 31 Workday boards (KLA, Blue Origin, BD) are two newest-first lists back to back, so the read stopped in the first list's "30+ days" tail. Apple sends 20 rows a page, but a job listed for several teams counts once, so a page read as 13 jobs, which was taken as the last page. Both reads counted as complete, so daily scans skipped the keyword searches too, and new jobs there could wait up to a week.
