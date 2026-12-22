@@ -2,6 +2,8 @@
 import sys, os, json, datetime as dt, builtins, subprocess, tempfile, pathlib
 APP = sys.argv[1]; sys.path.insert(0, APP); os.chdir(APP)
 import common, watcher, auto_scan, openpyxl
+import scanner.postings
+import scanner.sites.workday
 
 TODAY = dt.date.today()
 def fake(sysname):
@@ -12,8 +14,8 @@ def fake(sysname):
     return f
 for k in list(watcher.FETCH):
     watcher.FETCH[k] = fake(k)
-watcher.fetch_descriptions = lambda cands: {}
-watcher.workday_location = lambda pj: pj["location"]
+scanner.postings.fetch_descriptions = lambda cands: {}
+scanner.sites.workday.workday_location = lambda pj: pj["location"]
 notes = []
 auto_scan.notify = lambda m, title="Job Tracker": notes.append(m)
 auto_scan.online = lambda: True

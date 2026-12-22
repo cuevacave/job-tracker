@@ -4,6 +4,7 @@ import sys, os, datetime as dt
 APP = sys.argv[1]; sys.path.insert(0, APP); os.chdir(APP)
 import openpyxl
 import common, perks, apply, watcher, sheets, auto_scan
+import scanner.postings
 
 ok = True
 def check(label, got, want):
@@ -86,7 +87,7 @@ dl = back["Short"]["deadline"]
 check("deadline saved and read back", (dl.date() if isinstance(dl, dt.datetime) else dl), D(3))
 
 # --- the scan reads the deadline for each new match
-watcher.fetch_descriptions = lambda cands: {c["pj"]["link"]: "Responsibilities: design parts. " * 10 +
+scanner.postings.fetch_descriptions = lambda cands: {c["pj"]["link"]: "Responsibilities: design parts. " * 10 +
                                             f"Applications accepted through {D(2):%B %d, %Y}." for c in cands}
 cand = {"pj": {"link": "https://e/c", "title": "Design Engineer"},
         "row": {"company": "Medtronic", "title": "Design Engineer", "found": T, "posted": D(-1)}}

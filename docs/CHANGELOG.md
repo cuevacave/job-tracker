@@ -4,6 +4,12 @@ What changed, why, and what it measurably did. Newest first, one entry per roadm
 Each entry gives the problem, the decision and its reason, the result, and the commits.
 Changes before Dec 15, 2026 are in the git history.
 
+## Dec 22, 2026: The scanner split into parts, with the same results (item 10)
+- **Problem:** one 2,803-line file held 23 job-site readers, the filters, the New Matches list and a 390-line scan function. Most readers had no test, so a small change could break a site without anyone noticing.
+- **Decision:** one module per hiring system, separate modules for filters, descriptions and the New Matches list, and the scan as named steps. Every reader returns its jobs in the same shape, so job-alert emails can plug in later as one more source. To show nothing changed, I recorded one real scan's site responses first, then ran the old and new code on the same recording. Two live scans can't show that, because the sites change in between.
+- **Result:** on 32,931 postings from 81 companies, the old and new code gave identical New Matches, Watchlist results, saved state, logs and site requests, in all six kinds of scan I replayed (weekly, daily, Catch up, resumed, one company, one area). The comparison was tested too: it missed the first rule I broke on purpose, because nothing in the partial recording was near that limit. After I covered that rule, it caught 5 of 6 deliberate breaks; the sixth, a search-term limit, has no effect with my settings. The largest file is now 515 lines, and each of the 23 readers has a sample test.
+- **Commits:** (filled in when the item is ticked)
+
 ## Dec 21, 2026: Check Email that picks the right job and doesn't overload the Mac (item 8)
 - **Problem:** the first preview froze my 16 GB Mac: the local AI model needs about 6 GB and about 3 GB was free. A second preview, without the AI, showed that matching took the first job that fit. About 9 in 10 of my applications are at companies where I applied more than once. Of 59 status changes it wanted to make, 9 were on jobs I applied to after the email arrived, and 9 on jobs never marked Applied.
 - **Decision:** the AI loads only if it fits with memory to spare, stops when the Mac runs short, and reads only emails the rules can't. Matching uses the requisition ID, then the conversation, then the title, and rules out jobs applied to later. When several jobs fit, it asks me instead of guessing, since a wrong "Rejected" is worse than a question. Check Email and the scan take turns, because both save the workbook.

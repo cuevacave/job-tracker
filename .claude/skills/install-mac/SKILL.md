@@ -13,7 +13,7 @@ b. **Drift check.** `app/installed_from.txt` in my folder records the commit las
 
 c. **Back up** the files you'll replace into `app/backups/code_before_<what>_<date>` in my folder (`<what>` = a short name for the change, `<date>` = YYYYMMDD-HHMM). Keep their folder layout.
 
-d. **Copy** what Install Update.command copies: `app/*.py`, `app/web/*`, `app/requirements.txt`. Also copy any `.command` file that changed between OLD and NEW, and keep it executable (`chmod +x`). Copy nothing else: never my workbook, state files, jobs.csv, Postings or logs. Then write NEW's full hash to `app/installed_from.txt`.
+d. **Copy** what Install Update.command copies: `app/*.py`, `app/scanner/` (its `.py` files and `sites/*.py`), `app/web/*`, `app/requirements.txt`. Remove a `.py` file from `app/scanner/` in my folder only if NEW no longer has it (it's in the backup). Also copy any `.command` file that changed between OLD and NEW, and keep it executable (`chmod +x`). Copy nothing else: never my workbook, state files, jobs.csv, Postings or logs. Then write NEW's full hash to `app/installed_from.txt`.
    - If `app/requirements.txt` changed, tell me; installing new libraries is a separate step I have to OK.
 
 e. **Check** that the Python compiles (`app/.venv/bin/python -m py_compile` on each copied .py), and that My Job Board serves its page. If it's running, request `/` and `/api/status` on its port. If it isn't, start `review.py` briefly on a spare port only if that changes nothing, otherwise say you couldn't check. Tell me whether I need to restart My Job Board (it must be restarted whenever any `app/*.py` or `app/web/*` file it loads changed).

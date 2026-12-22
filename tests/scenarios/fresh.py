@@ -1,6 +1,8 @@
 import sys, os, time, random, datetime as dt, builtins, json
 APP = sys.argv[1]; sys.path.insert(0, APP); os.chdir(APP)
 import common, sheets, watcher, openpyxl
+import scanner.postings
+import scanner.sites.workday
 from requests import Timeout
 # 1. a new civil user fills in the yellow cells
 wb = openpyxl.load_workbook(common.WB_PATH)
@@ -29,8 +31,8 @@ def fake(sysname):
     return f
 for k in list(watcher.FETCH):
     watcher.FETCH[k] = fake(k)
-watcher.fetch_descriptions = lambda cands: {}
-watcher.workday_location = lambda pj: pj["location"]
+scanner.postings.fetch_descriptions = lambda cands: {}
+scanner.sites.workday.workday_location = lambda pj: pj["location"]
 builtins.input = lambda *a: ""
 tr = common.Tracker()
 found = watcher.run(tr, interactive=False)

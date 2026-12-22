@@ -4,7 +4,7 @@ Everything runs on the user's Mac. The user never uses a terminal. Each tool is 
 
 ```
 Watchlist companies ──scan──> New Matches ──decide (board or Excel)──> To Apply ──> Applied ──> Closed
-        watcher.py              workbook        review.py / watcher.py       │
+        scanner/                workbook        review.py / watcher.py       │
                                                                              └─> jobs.csv ──> Resume Builder
 Gmail ──Check Email──> status updates, Activity Log, Needs Review            <── resume_log.csv
 ```
@@ -26,11 +26,25 @@ Gmail ──Check Email──> status updates, Activity Log, Needs Review       
 - **`apply.py`** is the one apply order used everywhere: My list, the To Apply tab, New Matches' "My order", and jobs.csv's Apply Rank. Short-window jobs without a resume come first (deadline at most "Watch: short window (days)" after posting, soonest first), then starred jobs (★ in Notes).
 
 ## The scans
-- **Check Jobs** (`Check Jobs.command` → `watcher.py main()` → `run()`):
+- **Check Jobs** (`Check Jobs.command` → `watcher.py main()` → `scanner/run.py run()`). `watcher.py` is the menu, and passes the scan's names on to the rest of the app. The scan is in `app/scanner/`:
+
+  | File | What |
+  |---|---|
+  | `run.py` | The scan: `run()` calls the steps of `Scan` in order (load, choose, read, check descriptions, logs, results, save) |
+  | `source.py` | `posting()`, the one shape every source returns, and `Source`, the facts the scan needs about a source |
+  | `sites/` | One module per hiring system, each with its reader and its `SOURCE`; `FETCH` and `SOURCES` list them |
+  | `detect.py` | Which hiring system a careers link uses |
+  | `filters.py` | Title, senior, location, area and Max Tier rules |
+  | `postings.py` | Descriptions, deadlines, pay and requirement checks |
+  | `new_matches.py` | The list's order and columns, folding copies, recheck, adding marked jobs |
+  | `records.py` | `watch_state.json`, `desc_cache.json`, and the lists in `app/debug` |
+  | `net.py`, `parse.py` | Requests, time limits and paging; dates, text and data embedded in pages |
+
+  To fake something in a test, replace it where it's used (`scanner.postings.fetch_descriptions`), not on `watcher`.
   - For each active Watchlist row, `detect`/`discover` works out the hiring system behind the careers link.
-  - A fetcher in the `FETCH` table reads that system's public job feed. There are fetchers for Workday, Greenhouse, Lever, Ashby, SmartRecruiters, Eightfold (several feed versions), SuccessFactors, Phenom, iCIMS, Oracle, Jibe, Radancy, BambooHR, Rippling, Breezy, Paylocity and others, plus custom readers for Apple, Google, Amazon and Arup.
+  - The system's reader in `scanner/sites/` reads its public job feed. There are readers for Workday, Greenhouse, Lever, Ashby, SmartRecruiters, Eightfold (several feed versions), SuccessFactors, Phenom, iCIMS, Oracle, Jibe, Radancy, BambooHR, Rippling, Breezy, Paylocity and others, plus custom readers for Apple, Google, Amazon and Arup.
   - Several companies are read in parallel threads (`PARALLEL`, with per-system limits), each capped at `COMPANY_MINUTES`. Companies that fail are retried, up to `MAX_TRIES` runs a day.
-  - Matching and state updates happen one company at a time inside `run()` (its nested `prep`/`read`/`finish` steps).
+  - Matching and state updates happen one company at a time in the main thread (`Scan.prepare`, `read`, `finish`). `Scan.match` takes postings from any source, not only a company's site.
   - Postings pass `matches()` (title keywords, skip words, location, US-only, new within the window).
   - Pass 2 fetches descriptions for possible matches only (cached in `desc_cache.json`) and checks experience, degree and required skills (`check_requirements`).
   - Results land on New Matches: real matches first, filtered ones greyed below them. Rows left undecided too long go to Skipped.
@@ -75,8 +89,8 @@ Gmail ──Check Email──> status updates, Activity Log, Needs Review       
 | `email_review.json` | check_email / review | The Emails tab: emails it asked about or matched (subject, sender, a short excerpt), your answers, what it learned; kept 60 days after saving |
 | `email_ai.jsonl` | check_email | The AI's reading of each email (no email text), kept 200 days |
 | `state.json` | common / check_email / linkcheck | Check Email seen IDs and last runs, link-check answers, misc |
-| `watch_state.json` | watcher | per-company last checked, seen postings, tries today |
-| `desc_cache.json` | watcher | fetched posting descriptions |
+| `watch_state.json` | scanner/records | per-company last checked, seen postings, tries today |
+| `desc_cache.json` | scanner/records | fetched posting descriptions |
 | `posting_days.json` | posting_days | when each posting was first seen, last seen and gone |
 | `auto_scan.json`, `auto_scan.lock` | auto_scan | run history, catch-up progress; lock while scanning |
 | `decisions.csv`, `review_pending.json`, `autoclear.json` | review | board decisions, queue for the workbook, cleared-by-scan note |
@@ -97,8 +111,8 @@ Each module loads and saves its own files today (roadmap item 11 puts them behin
   - It moves a job to Applied when Submitted has a date.
   - It marks a job Expired or Skipped from the Job Expired and Dismiss dates (each acted on once).
 
-## Diagnostic tools (in the installed folder only, until roadmap item 0)
-Both import `watcher`, `common` (`Tracker`) and `sheets`, so watcher's fetchers and helpers must keep their names through the restructure. Both only read and change nothing in the tracker.
+## Diagnostic tools
+Both import `watcher`, `common` (`Tracker`) and `sheets`, so the names they use must stay available on `watcher`. Both only read and change nothing in the tracker.
 - **Site Check** (`Site Check.command` → `app/site_check.py [link]`): for companies the scanner can't read, it saves exactly what their careers site sends back to `app/debug/sitecheck/` with a `summary.txt`.
 - **Coverage Check** (`Coverage Check.command` → `app/coverage_check.py [company…]`): for active Workday companies, it compares the keyword searches with a newest-first read of the whole board (last 14 days), lists matching jobs the searches missed, and writes `app/debug/coverage.txt` and `coverage.csv`.
 
@@ -107,4 +121,6 @@ Both import `watcher`, `common` (`Tracker`) and `sheets`, so watcher's fetchers 
 - `Install Update.command` copies program files from a new download into the installed folder, after backing up the old ones. That's for end users; development installs use the /install-mac skill.
 
 ## Tests
-`tests/` uses pytest. The `fresh_app` fixture (conftest.py) copies `app/` and the template workbook into a temp folder, so tests never touch a real tracker. `test_scenarios.py` drives My Job Board in headless Chromium (playwright). GitHub runs them on every push (see CLAUDE.md).
+`tests/` uses pytest. The `fresh_app` fixture (conftest.py) copies `app/` and the template workbook into a temp folder, so tests never touch a real tracker. `test_scenarios.py` drives My Job Board in headless Chromium (playwright). `test_site_readers.py` has a sample response per hiring system. GitHub runs them on every push (see CLAUDE.md).
+
+`tests/tools/scan_replay.py` records one real scan's site responses in a scratch copy, then replays them on two versions of the code and compares New Matches, the Watchlist, the saved state, the logs and the requests made. Use it for changes that must not change results. Recordings hold personal data: keep them in the installed folder's `app/debug/replay/`.

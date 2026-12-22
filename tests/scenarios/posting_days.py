@@ -2,6 +2,8 @@
 import sys, os, json, hashlib, builtins, datetime as dt
 APP = sys.argv[1]; sys.path.insert(0, APP); os.chdir(APP)
 import common, linkcheck, posting_days as P, review, watcher
+import scanner.postings
+import scanner.sites.workday
 
 ok = True
 def check(label, got, want):
@@ -98,8 +100,8 @@ def fake(sysname):
     return f
 for k in list(watcher.FETCH):
     watcher.FETCH[k] = fake(k)
-watcher.fetch_descriptions = lambda cands: {}
-watcher.workday_location = lambda pj: pj["location"]
+scanner.postings.fetch_descriptions = lambda cands: {}
+scanner.sites.workday.workday_location = lambda pj: pj["location"]
 builtins.input = lambda *a: ""
 def broken(*a, **k):
     raise RuntimeError("broken")

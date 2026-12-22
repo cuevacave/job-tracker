@@ -3,12 +3,13 @@ location, pending decision, filtered, first-run safeguard, 30-day rule, Bring ba
 import sys, os, json, datetime as dt, builtins, csv
 APP = sys.argv[1]; sys.path.insert(0, APP); os.chdir(APP)
 import common, sheets, watcher, review, openpyxl
+import scanner.postings
 
 TODAY = dt.date.today()
 day = lambda n: dt.datetime.combine(TODAY - dt.timedelta(days=n), dt.time())
 for k in list(watcher.FETCH):
     watcher.FETCH[k] = lambda params, search: []
-watcher.fetch_descriptions = lambda cands: {}
+scanner.postings.fetch_descriptions = lambda cands: {}
 builtins.input = lambda *a: ""
 ok = True
 def check(label, got, want):

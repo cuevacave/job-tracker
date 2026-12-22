@@ -6,6 +6,11 @@
 import sys, os, json, datetime as dt, builtins
 APP = sys.argv[1]; sys.path.insert(0, APP); os.chdir(APP)
 import common, watcher, openpyxl
+import scanner.net
+import scanner.postings
+import scanner.sites.apple
+import scanner.sites.workday
+import time
 
 TODAY = dt.date.today()
 ok = True
@@ -38,8 +43,8 @@ def fake_wd_post(p, url, body):
     if body["searchText"]:  # a keyword search: relevance order, so any age
         posts = [j for j in posts if body["searchText"].lower() in j["title"].lower()]
     return {"total": len(posts), "jobPostings": posts[body["offset"]:body["offset"] + body["limit"]]}
-watcher.wd_post = fake_wd_post
-watcher.time.sleep = lambda s: None
+scanner.sites.workday.wd_post = fake_wd_post
+time.sleep = lambda s: None
 P = {"host": "kla.wd1.myworkdayjobs.com", "tenant": "kla", "site": "Search"}
 
 def read(posts, window=3, full=False, walk_only=True, terms=("mechanical",)):
@@ -75,23 +80,23 @@ recent, order, kw = read(SORTED)
 check("sorted board, normal read: stops after two old pages", (len(CALLS), order), (4, None))
 
 # --- a full read cut short by the page limit: not complete, so the keyword searches run on a daily scan
-watcher.WORKDAY_WALK_PAGES, keep_pages = 3, watcher.WORKDAY_WALK_PAGES
+scanner.sites.workday.WORKDAY_WALK_PAGES, keep_pages = 3, scanner.sites.workday.WORKDAY_WALK_PAGES
 recent, order, kw = read(SPLIT, full=True)
-watcher.WORKDAY_WALK_PAGES = keep_pages
+scanner.sites.workday.WORKDAY_WALK_PAGES = keep_pages
 check("cut short by the page limit: keyword searches run", kw, ["mechanical"] * 2)
 check("...and they find list 2's matching recent jobs", len([r for r in recent if "Mechanical" in r]), 25)
 check("cut short before any restart: taken as in date order", order, "sorted")
 
 # --- a board bigger than the page limit (Abbott, Hitachi Rail) but in date order: one full read, then normal reads
-watcher.WORKDAY_WALK_PAGES = 4
+scanner.sites.workday.WORKDAY_WALK_PAGES = 4
 recent, order, kw = read(SORTED, full=True)
-watcher.WORKDAY_WALK_PAGES = keep_pages
+scanner.sites.workday.WORKDAY_WALK_PAGES = keep_pages
 check("big board in date order: marked sorted, so it isn't read to the limit every scan", order, "sorted")
 check("...and its window was covered, so no keyword searches on a daily scan", kw, [])
 
 # --- through a real scan: remembered in watch_state.json, read to the end each scan, forgotten when sorted again
-watcher.fetch_descriptions = lambda cands: {}
-watcher.workday_location = lambda pj: pj["location"]
+scanner.postings.fetch_descriptions = lambda cands: {}
+scanner.sites.workday.workday_location = lambda pj: pj["location"]
 builtins.input = lambda *a: ""
 for f in ("watch_state.json",):
     if os.path.exists(f):
@@ -149,12 +154,12 @@ def fake_site_get(url, params):
     SITE.append(params)
     pg = params["page"] - 1
     return R(json.dumps(pg if not params["search"] and pg < len(APPLE) else -1))
-watcher.site_get = fake_site_get
-watcher.parse_apple = lambda text: [dict(j, posted=dt.date.fromisoformat(j["posted"])) for j in
+scanner.net.site_get = fake_site_get
+scanner.sites.apple.parse_apple = lambda text: [dict(j, posted=dt.date.fromisoformat(j["posted"])) for j in
                                     json.loads(json.dumps(APPLE[int(text)] if int(text) >= 0 else [], default=str))]
 watcher.CTX.window_days, watcher.CTX.walk_only = 3, True
 watcher.CTX.d = {"note": {}, "board": {}, "walk": {}, "order": {}}
-got = watcher.fetch_apple({}, ["engineer"])
+got = scanner.sites.apple.fetch_apple({}, ["engineer"])
 want = sum(1 for pg in range(10) for _ in APPLE[pg] if pg // 2 <= 3)
 check("Apple: a page of 13 isn't the last page", len([j for j in got if (TODAY - j["posted"]).days <= 3]), want)
 check("Apple: stops at the first page entirely older than the window", watcher.WALK_INFO["Apple"], 9)

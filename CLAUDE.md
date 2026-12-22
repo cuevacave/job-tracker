@@ -5,12 +5,13 @@ It also hands a ranked job list (jobs.csv) to a separate Resume Builder app.
 
 ## Code map (details in docs/ARCHITECTURE.md)
 - `app/common.py`: settings, the `Tracker` (workbook load/save, backups, jobs.csv export), local AI, helpers
-- `app/watcher.py`: Check Jobs, which scans Watchlist companies' job sites (one fetcher per site system) into New Matches
+- `app/watcher.py`: the Check Jobs menu; it also passes on the scan's names to the other files
+- `app/scanner/`: the scan of Watchlist companies' job sites into New Matches. `run.py` is the scan step by step, `sites/` has one reader per hiring system, `filters.py` decides what matches
 - `app/review.py` + `app/web/`: My Job Board, served on 127.0.0.1
 - `app/auto_scan.py`: the daily automatic scan (launchd) and Catch up
 - `app/check_email.py`: Check Email (Gmail over IMAP, read-only); `email_match.py` picks which job an email is about; `email_review.py` holds the board's Emails tab and learns from your answers
 - `app/add_job.py`, `extract.py`, `perks.py`, `reqcheck.py`, `scoring.py`, `apply.py`, `linkcheck.py`, `geo.py`, `sheets.py`: adding, reading, scoring and ordering jobs
-- `*.command`: the double-click launchers. `tests/`: pytest, including headless-browser board scenarios.
+- `*.command`: the double-click launchers. `tests/`: pytest, including headless-browser board scenarios and one sample per hiring system; `tests/tools/scan_replay.py` replays a recorded scan to compare two versions of the code.
 
 ## Commands
 - Tests: `pytest tests -q` (needs `pip install -r app/requirements.txt -r requirements-dev.txt` and `python -m playwright install chromium`, in a venv inside this clone, never in my installed folder).
