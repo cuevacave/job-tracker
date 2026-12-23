@@ -70,7 +70,7 @@ For each restructure item, verify that a real scan finds the same results as bef
 Next, in this order (decided Dec 22): two small things first, safe saving (10b) and a trial of autofill (20a), then the fit model (15, 16), auto apply/fill (20), then data and analytics (9).
 None of these needs the rest of the restructure (11, 13, 12), so that waits until just before the Resume Builder moves in (14), where it pays off. Item 9 starts from the workbook, so it doesn't need SQLite (19).
 
-- [ ] 10b. [T] Safe saving (the urgent part of item 12). review_pending.json, watch_state.json, state.json, auto_scan.json and autoclear.json are overwritten in place, and a damaged file is read as empty. A crash mid-save could lose board decisions that aren't in Excel yet, or make the scan forget what it has seen.
+- [x] 10b. [T] Safe saving (the urgent part of item 12). review_pending.json, watch_state.json, state.json, auto_scan.json and autoclear.json are overwritten in place, and a damaged file is read as empty. A crash mid-save could lose board decisions that aren't in Excel yet, or make the scan forget what it has seen.
   - Write to a temporary file, then swap it in, as posting_days.py and email_review.py already do. One small shared helper; no change to file formats or places.
   - Verify: a test interrupts a save and the old file survives, a replayed scan gives the same results as before, and I do one board check.
 
