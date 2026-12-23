@@ -59,7 +59,7 @@ An item is done only when I've verified it works.
 Restructure, with no behavior change. Lay the code out so a second app (the Resume Builder) can sit beside the tracker later as an optional part (item 14): tracker code, shared code (settings, storage, web server) and the board each in a clear place. Propose the layout in item 10's plan.
 For each restructure item, verify that a real scan finds the same results as before, and that the board, Site Check and Coverage Check still work.
 
-- [ ] 10. [T] Split watcher.py (about 2,700 lines; run() alone is about 360):
+- [x] 10. [T] Split watcher.py (about 2,700 lines; run() alone is about 360):
   - One module per job-site system (Workday, Greenhouse, Apple, Google and so on), a filters module, and run() broken into named scan steps.
   - Keep the entry points working (auto_scan.py, review.py, site_check.py, coverage_check.py, the .command files).
   - Where the tests don't cover a site's parsing, first add a test using a saved sample response (GitHub's checks can't reach live job sites).
