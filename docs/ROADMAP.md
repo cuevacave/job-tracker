@@ -80,6 +80,8 @@ None of these needs the rest of the restructure (11, 13, 12), so that waits unti
   - Record the time saved per application and what it got wrong, then decide go or no-go for item 20.
   - Verify: I review each filled-in application before submitting it myself, and make the go or no-go call.
 
+Paused Dec 22 until Jan 5, from item 15 on: I'm using the time for a design project to present in interviews. Daily scans and urgent fixes continue. 10b (it protects my data) and 20a (no app code, and it helps me send resumes that are ready) can still go ahead.
+
 - [ ] 15. [T] Personal job ranker, first version: learns from my own decisions, and is measured before it's shown.
   - Embed each posting (title plus the duties and qualifications text) with a small local embedding model through Ollama (for example nomic-embed-text), and store the vectors.
   - Train a simple model (logistic regression) on Add and Top pick vs Skip, using item 3's saved text. Leave out automatic clears ("No decision after N days") and closed or broken-link skips: they aren't about the job.
@@ -151,6 +153,7 @@ The rest of the restructure, with the same rules as item 10. Record a new scan f
   - Code only. My bullet bank, resumes, packets, plans and logs stay out.
   - One board with tabs: New matches → My list → Resumes → Applied.
   - Its tailoring instructions become a /tailor skill.
+  - Decided Dec 22: one repo and one board, but not yet. Both apps are Python with a local web page and I use them back to back, so they belong together. The file handoff (jobs.csv, resume_log.csv) works today, and merging takes several sessions and could break applying.
   - Plan this one in detail with me first.
 
 - [ ] 19. [T] SQLite behind the storage module for descriptions, decisions, scan history and state. Excel stays the source of truth for jobs and applications.
@@ -167,4 +170,7 @@ The rest of the restructure, with the same rules as item 10. Record a new scan f
 
 Parked (don't start): Settings tab #58, setup quiz #59, starter packs #60, one-click app #69, a background tailoring runner (claude -p).
 
-Parked Dec 18: interview prep and story bank inside the Resume Builder. I prep in my own interview project, which already has a template and a stories doc. It may only need to read a job's posting, tailored resume and weakest requirements from the Resume Builder folder, which takes instructions and no code. Revisit after trying that on a real interview.
+Decided Dec 22 (replaces the Dec 18 note): interview prep stays separate, with no shared code and nothing to start together. It's a conversation, not a program.
+- The handoff is one prep file per interview: the job's posting, my tailored resume, its weakest requirements and the stories that fit.
+- My stories live in the Claude interview project. ChatGPT is only for voice mock interviews and flashcards, and gets the prep file.
+- Build a "Prep file" button on the board only if, after three real interviews, making the file by hand takes over 10 minutes.
