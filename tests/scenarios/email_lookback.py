@@ -19,7 +19,7 @@ def check(label, got, want):
 def mail(uid, days, frm, subject, body):
     m = EmailMessage()
     m["From"], m["To"], m["Subject"] = frm, "me@example.com", subject
-    m["Date"] = (dt.datetime.now().astimezone() - dt.timedelta(days=days)).strftime("%a, %d %b %Y %H:%M:%S %z")
+    m["Date"] = (dt.datetime.now() - dt.timedelta(days=days)).astimezone().strftime("%a, %d %b %Y %H:%M:%S %z")
     m["Message-ID"] = f"<l{uid}@example.com>"
     m.set_content(body)
     return m.as_bytes()
