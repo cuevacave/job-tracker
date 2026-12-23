@@ -84,6 +84,8 @@ Gmail ──Check Email──> status updates, Activity Log, Needs Review       
 - It also flags follow-ups and marks Ghosted after the days set in Settings. Seen message IDs and the last run per account are kept in `app/state.json`.
 
 ## State files (all in `app/`, all gitignored)
+The JSON files that change as you work are saved with `safe_save.write_text`: a complete new copy, then a swap, so a crash mid-save leaves the old file. Use it for any new state file.
+
 | File | Owner | What |
 |---|---|---|
 | `email_review.json` | check_email / review | The Emails tab: emails it asked about or matched (subject, sender, a short excerpt), your answers, what it learned; kept 60 days after saving |

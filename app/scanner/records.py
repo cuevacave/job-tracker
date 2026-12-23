@@ -9,6 +9,7 @@ from urllib.parse import urlparse
 
 import requests
 
+import safe_save
 from common import APP_DIR, to_date, today
 from scanner.filters import is_active
 from scanner.net import DEBUG_DIR
@@ -26,7 +27,7 @@ def load_state():
 def save_state(st):
     cutoff = (today() - dt.timedelta(days=240)).isoformat()
     st["seen"] = {k: v for k, v in st["seen"].items() if v >= cutoff}
-    STATE_PATH.write_text(json.dumps(st, indent=1))
+    safe_save.write_text(STATE_PATH, json.dumps(st, indent=1))
 
 
 MAX_TRIES = 3  # a company that can't be read is tried in up to this many runs a day (the automatic scan's hourly retries)
@@ -76,7 +77,7 @@ def _load_desc_cache() -> dict:
 def _save_desc_cache(cache: dict):
     items = sorted(cache.items(), key=lambda kv: kv[1].get("d", ""), reverse=True)[:3000]
     try:
-        DESC_CACHE.write_text(json.dumps(dict(items)))
+        safe_save.write_text(DESC_CACHE, json.dumps(dict(items)))
     except Exception:
         pass
 

@@ -26,6 +26,8 @@ import traceback
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 
+import safe_save
+
 APP = Path(__file__).resolve().parent
 ROOT = APP.parent
 STATE = APP / "auto_scan.json"
@@ -284,7 +286,7 @@ def load() -> dict:
 
 
 def save(st: dict):
-    STATE.write_text(json.dumps(st, indent=1))
+    safe_save.write_text(STATE, json.dumps(st, indent=1))
 
 
 def excel_open() -> bool:

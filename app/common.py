@@ -20,6 +20,8 @@ import openpyxl  # noqa: E402
 import requests  # noqa: E402
 from openpyxl.utils import get_column_letter  # noqa: E402
 
+import safe_save  # noqa: E402
+
 APP_VERSION = "30"
 APP_DIR = Path(__file__).resolve().parent
 ROOT = APP_DIR.parent
@@ -477,7 +479,7 @@ def load_state() -> dict:
 
 
 def save_state(state: dict):
-    STATE_PATH.write_text(json.dumps(state, indent=1))
+    safe_save.write_text(STATE_PATH, json.dumps(state, indent=1))
 
 
 # ---------------------------------------------------------------- Excel lock

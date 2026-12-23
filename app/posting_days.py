@@ -21,8 +21,9 @@ from __future__ import annotations
 
 import datetime as dt
 import json
-import os
 from pathlib import Path
+
+import safe_save
 
 APP = Path(__file__).resolve().parent
 FILE = APP / "posting_days.json"
@@ -70,9 +71,7 @@ def save(rec: dict, today=None):
         rec["p"][ck] = {i: e for i, e in rec["p"][ck].items() if max(e.get("s") or "", e.get("m") or "") >= cut}
         if not rec["p"][ck]:
             del rec["p"][ck]
-    tmp = FILE.with_name(f"{FILE.name}.{os.getpid()}.tmp")
-    tmp.write_text(json.dumps(rec, separators=(",", ":")), encoding="utf-8")
-    tmp.replace(FILE)
+    safe_save.write_text(FILE, json.dumps(rec, separators=(",", ":")))
 
 
 # ------------------------------------------------------------------ what a scan saw

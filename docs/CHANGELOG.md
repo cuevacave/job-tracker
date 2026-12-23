@@ -4,6 +4,12 @@ What changed, why, and what it measurably did. Newest first, one entry per roadm
 Each entry gives the problem, the decision and its reason, the result, and the commits.
 Changes before Dec 15, 2026 are in the git history.
 
+## Dec 23, 2026: A crash can't damage saved decisions or scan history (item 10b)
+- **Problem:** six data files were overwritten in place, and a half-written file is read as empty. A crash or a full disk mid-save could lose board decisions that weren't in Excel yet, or make the scan forget what it had seen.
+- **Decision:** write a complete new copy, make sure it's on the disk, then swap it in. One shared function does this for the five files on the roadmap, for the saved job descriptions (the largest file, so the longest save), and for the three places that already had their own version of it. Files that are already damaged are still read as empty; reading them more carefully belongs to item 12.
+- **Result:** the tests cut a save short for real: the system stops the write at 1,000 bytes, or kills the process there. The old code damaged all six files both ways; the new code kept all of them. A recorded scan replayed with the old and new code gave identical results, weekly (32,931 postings) and daily (16,164). No such crash has been seen in real use, so this is prevention.
+- **Commits:** (filled in when ticked)
+
 ## Dec 22, 2026: The scanner split into parts, with the same results (item 10)
 - **Problem:** one 2,803-line file held 23 job-site readers, the filters, the New Matches list and a 390-line scan function. Most readers had no test, so a small change could break a site without anyone noticing.
 - **Decision:** one module per hiring system, separate modules for filters, descriptions and the New Matches list, and the scan as named steps. Every reader returns its jobs in the same shape, so job-alert emails can plug in later as one more source. To show nothing changed, I recorded one real scan's site responses first, then ran the old and new code on the same recording. Two live scans can't show that, because the sites change in between.

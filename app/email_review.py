@@ -10,6 +10,8 @@ import json
 import re
 from pathlib import Path
 
+import safe_save
+
 PATH = Path(__file__).resolve().parent / "email_review.json"
 FIELDS = ("status", "applied", "date_applied", "next_action", "last_update", "contact", "email_log")
 KEEP_DAYS = 60     # matched emails, and answered ones, are shown this long
@@ -37,9 +39,7 @@ def load() -> dict:
 
 
 def save(d: dict):
-    tmp = PATH.with_suffix(".tmp")
-    tmp.write_text(json.dumps(d, indent=1, default=str), encoding="utf-8")
-    tmp.replace(PATH)
+    safe_save.write_text(PATH, json.dumps(d, indent=1, default=str))
 
 
 def _plain(v):

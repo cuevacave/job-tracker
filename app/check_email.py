@@ -18,6 +18,7 @@ from urllib.parse import quote
 import email_match
 import email_review
 import perks
+import safe_save
 import scoring
 from common import (ACCOUNTS_PATH, AI, CLOSED, EMAIL_LOCK, SCAN_LOCK, Tracker, add_log, job_ref, load_state, lock_running, num,
                     save_state, status_rank, to_date, today, yes)
@@ -240,9 +241,7 @@ def trim_answers():
     rows = load_answers()
     keep = [r for r in rows.values() if str(r.get("date")) >= cutoff]
     if len(keep) < len(rows):
-        tmp = AI_ANSWERS.with_suffix(".tmp")
-        tmp.write_text("".join(json.dumps(r) + "\n" for r in keep), encoding="utf-8")
-        tmp.replace(AI_ANSWERS)
+        safe_save.write_text(AI_ANSWERS, "".join(json.dumps(r) + "\n" for r in keep))
 
 
 def ask_ai(m, ai, answers):

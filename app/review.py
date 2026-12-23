@@ -34,6 +34,7 @@ import common  # noqa: E402
 import email_review  # noqa: E402
 import kept_texts  # noqa: E402
 import posting_days  # noqa: E402
+import safe_save  # noqa: E402
 import sheets  # noqa: E402
 from apply import ApplyRules, years_number, _date as apply_date  # noqa: E402
 
@@ -72,7 +73,7 @@ def load_pending() -> dict:
 
 
 def save_pending(p: dict):
-    PENDING.write_text(json.dumps(p, indent=1, default=str))
+    safe_save.write_text(PENDING, json.dumps(p, indent=1, default=str))
 
 
 def _plain(v):
@@ -197,7 +198,7 @@ def auto_clear(rows: list, s: dict, rules, also=(), today=None) -> int:
             n += 1
     if n:
         st["log"] = (st["log"] + [{"stamp": dt.datetime.now().strftime("%Y-%m-%d %H:%M"), "n": n}])[-30:]
-    CLEARED.write_text(json.dumps(st, indent=1))
+    safe_save.write_text(CLEARED, json.dumps(st, indent=1))
     return n
 
 
